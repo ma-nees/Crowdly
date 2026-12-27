@@ -35,6 +35,13 @@ export {
   type TimelineEvent,
 } from './reports/types.js';
 export { inspectOpenApiSpec } from './openapi/inspector.js';
+export { buildOpenApiTestPlan } from './openapi/planner.js';
+export type {
+  OpenApiPlanOptions,
+  OpenApiTestPlan,
+  PlannedOperation,
+  SkippedOperation,
+} from './openapi/planner.js';
 export { loadOpenApiSpec, type LoadedOpenApiSpec } from './openapi/loader.js';
 export { LocalRefResolver, isRemoteRef } from './openapi/ref-resolver.js';
 export type {

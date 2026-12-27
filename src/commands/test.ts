@@ -5,12 +5,19 @@ import { HttpMethodSchema, parseDurationMs } from '../config/schema.js';
 import { LiveDashboard } from '../dashboard/dashboard.js';
 import { LoadTestEngine, type LoadTestResult } from '../engine/engine.js';
 import { recordTestRun } from '../history/recorder.js';
+import { buildOpenApiTestPlan } from '../openapi/planner.js';
 import { generateReport } from '../reports/report-generator.js';
 import { redactUrl } from '../reports/serializers.js';
 import { redactHeaders } from '../safety/validation.js';
 
 interface TestCommandOptions {
   config?: string;
+  spec?: string;
+  server?: string;
+  tag?: string[];
+  include?: string[];
+  exclude?: string[];
+  param?: string[];
   users?: string;
   rate?: string;
   concurrency?: string;
@@ -24,6 +31,23 @@ interface TestCommandOptions {
   authorized?: boolean;
   progress?: boolean;
   report?: string | boolean;
+}
+
+function parseParams(rawParams: string[] | undefined): Record<string, string> {
+  const params: Record<string, string> = {};
+  if (!rawParams) {
+    return params;
+  }
+  for (const entry of rawParams) {
+    const eqIndex = entry.indexOf('=');
+    if (eqIndex <= 0) {
+      throw new Error('Invalid --param format. Expected "name=value".');
+    }
+    const name = entry.slice(0, eqIndex).trim();
+    const value = entry.slice(eqIndex + 1);
+    params[name] = value;
+  }
+  return params;
 }
 
 function parseHeaders(rawHeaders: string[] | undefined): Record<string, string> {
@@ -70,8 +94,20 @@ export function registerTestCommand(program: Command): void {
   program
     .command('test')
     .description('Run an HTTP load test against a target URL')
-    .argument('[url]', 'Target HTTP or HTTPS URL (optional when --config is provided)')
+    .argument('[url]', 'Target HTTP or HTTPS URL (optional when --config or --spec is provided)')
     .option('--config <path>', 'Path to crowdly.config.json')
+    .option('--spec <path>', 'Path to a local OpenAPI 3.0.x / 3.1.x JSON or YAML specification')
+    .option('--server <url>', 'Override server base URL for OpenAPI load tests')
+    .option('--tag <tag...>', 'Filter OpenAPI operations by tag (repeatable)')
+    .option(
+      '--include <selector...>',
+      'Include OpenAPI operations (path, operationId, or METHOD:path)',
+    )
+    .option(
+      '--exclude <selector...>',
+      'Exclude OpenAPI operations (path, operationId, or METHOD:path)',
+    )
+    .option('--param <name=value...>', 'Parameter value for OpenAPI path/query/header parameters')
     .option(
       '-u, --users <number>',
       'Ramped concurrency ceiling (virtual user slots; not persistent sessions)',
@@ -110,9 +146,144 @@ export function registerTestCommand(program: Command): void {
         const loaded = options.config ? await loadConfigFile(options.config) : undefined;
         const cfg = loaded?.config;
 
+        if (options.spec) {
+          const cliHeaders = parseHeaders(options.header);
+          const params = parseParams(options.param);
+          let parsedBody: unknown = undefined;
+          if (options.body !== undefined) {
+            try {
+              parsedBody = JSON.parse(options.body);
+            } catch {
+              parsedBody = options.body;
+            }
+          }
+
+          const plan = await buildOpenApiTestPlan({
+            specPath: options.spec,
+            serverUrl: options.server ?? urlArg,
+            tags: options.tag,
+            include: options.include,
+            exclude: options.exclude,
+            params,
+            headers: { ...(cfg?.target.headers ?? {}), ...cliHeaders },
+            body: parsedBody,
+          });
+
+          console.log(
+            `OpenAPI Plan: ${plan.specTitle} (v${plan.specVersion}) — ${plan.totalDiscovered} discovered, ${plan.selected.length} selected, ${plan.skipped.length} skipped`,
+          );
+          if (plan.selected.length > 1) {
+            console.log(
+              'Execution mode: sequential (each selected operation runs separately with the configured load profile).',
+            );
+          }
+          for (const skippedOp of plan.skipped) {
+            console.log(`  Skipped ${skippedOp.method} ${skippedOp.path}: ${skippedOp.reason}`);
+          }
+          if (plan.selected.length === 0) {
+            console.error('Error: No OpenAPI operations matched or had all required inputs.');
+            process.exitCode = 1;
+            return;
+          }
+
+          const users = isCli('users')
+            ? Number(options.users)
+            : (cfg?.load.users ?? Number(options.users ?? DEFAULT_CONFIG.users));
+          const rate = isCli('rate')
+            ? Number(options.rate)
+            : (cfg?.load.rps ?? Number(options.rate ?? DEFAULT_CONFIG.rate));
+          const concurrency = isCli('concurrency')
+            ? Number(options.concurrency)
+            : (cfg?.load.concurrency ?? Number(options.concurrency ?? DEFAULT_CONFIG.concurrency));
+          const durationMs = parseDurationMs(
+            isCli('duration')
+              ? (options.duration ?? '10s')
+              : (cfg?.load.duration ?? options.duration ?? '10s'),
+          );
+          const rampUpMs = parseDurationMs(
+            isCli('rampUp')
+              ? (options.rampUp ?? '0s')
+              : (cfg?.load.rampUp ?? options.rampUp ?? '0s'),
+          );
+          const maxRequests = isCli('maxRequests')
+            ? Number(options.maxRequests)
+            : (cfg?.limits.maxRequests ??
+              Number(options.maxRequests ?? DEFAULT_CONFIG.maxRequests));
+          const timeoutMs = parseDurationMs(
+            isCli('timeout')
+              ? (options.timeout ?? '10s')
+              : (cfg?.limits.timeout ?? options.timeout ?? '10s'),
+          );
+          const authorized = isCli('authorized')
+            ? Boolean(options.authorized)
+            : Boolean(cfg?.target.authorized ?? options.authorized);
+
+          let cancelled = false;
+          for (const op of plan.selected) {
+            if (cancelled) {
+              break;
+            }
+            const safeOpUrl = redactUrl(op.url);
+            const engine = new LoadTestEngine({
+              url: op.url,
+              method: op.method,
+              headers: op.headers,
+              body: op.body,
+              users,
+              rate,
+              concurrency,
+              durationMs,
+              rampUpMs,
+              maxRequests,
+              timeoutMs,
+              authorized,
+            });
+            const onSigInt = () => {
+              cancelled = true;
+              console.log('\nStopping OpenAPI load test gracefully...');
+              engine.stop();
+            };
+            process.once('SIGINT', onSigInt);
+
+            console.log(`\nStarting Crowdly load test against ${op.method} ${safeOpUrl}`);
+            const startedAt = new Date();
+            let result: LoadTestResult;
+            try {
+              result = await engine.run();
+            } finally {
+              process.removeListener('SIGINT', onSigInt);
+            }
+            const endedAt = new Date();
+            console.log(formatResult(result));
+
+            let reportPath: string | undefined;
+            const reportEnabled = isCli('report')
+              ? options.report !== undefined && options.report !== false
+              : Boolean(cfg?.report.enabled);
+            if (reportEnabled) {
+              const outputDir =
+                typeof options.report === 'string' && plan.selected.length === 1
+                  ? options.report
+                  : undefined;
+              const paths = await generateReport(result, { outputDir, startedAt, endedAt });
+              reportPath = paths.indexHtmlPath;
+              console.log(`Report generated: ${paths.indexHtmlPath}`);
+            }
+            try {
+              await recordTestRun(result, { reportPath });
+            } catch (histError) {
+              const msg = histError instanceof Error ? histError.message : String(histError);
+              console.warn(`Warning: Failed to save run history: ${msg}`);
+            }
+          }
+          return;
+        }
+
         const url = urlArg ?? cfg?.target.url;
         if (!url) {
-          throw new Error('Target URL is required (provide <url> or --config <path>).');
+          throw new Error(
+            'Target URL is required (provide <url>, --config <path>, or --spec <path>).',
+          );
         }
 
         const cliHeaders = parseHeaders(options.header);
