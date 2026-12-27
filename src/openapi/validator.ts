@@ -2,11 +2,92 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+/**
+ * Escapes a single JSON Pointer token per RFC 6901: `~` -> `~0`, `/` -> `~1`.
+ */
+export function escapeJsonPointer(segment: string): string {
+  return segment.replace(/~/g, '~0').replace(/\//g, '~1');
+}
+
+/**
+ * Joins a base JSON Pointer (e.g. "#/paths") with an escaped child segment.
+ */
+export function joinJsonPointer(base: string, segment: string): string {
+  return `${base}/${escapeJsonPointer(segment)}`;
+}
+
 const VALID_PARAM_LOCATIONS = new Set(['path', 'query', 'header', 'cookie']);
 const VALID_STATUS_CODE = /^(default|[1-5]XX|[1-5]\d{2})$/;
 
+export const ALLOWED_PATH_ITEM_FIELDS = new Set([
+  '$ref',
+  'summary',
+  'description',
+  'servers',
+  'parameters',
+  'get',
+  'put',
+  'post',
+  'delete',
+  'options',
+  'head',
+  'patch',
+  'trace',
+]);
+
+export const ALLOWED_OPERATION_FIELDS = new Set([
+  'tags',
+  'summary',
+  'description',
+  'externalDocs',
+  'operationId',
+  'parameters',
+  'requestBody',
+  'responses',
+  'callbacks',
+  'deprecated',
+  'security',
+  'servers',
+]);
+
 function throwValidationError(filePath: string, pointer: string, message: string): never {
   throw new Error(`OpenAPI validation error in "${filePath}" at ${pointer}: ${message}`);
+}
+
+export function validateServersArray(value: unknown, filePath: string, pointer: string): void {
+  if (!Array.isArray(value)) {
+    throwValidationError(filePath, pointer, '"servers" must be an array.');
+  }
+  for (let i = 0; i < value.length; i += 1) {
+    const server = value[i];
+    if (!isPlainObject(server) || typeof server.url !== 'string' || server.url.trim() === '') {
+      throwValidationError(
+        filePath,
+        `${pointer}/${i}`,
+        'Each server entry must be an object with a non-empty string "url".',
+      );
+    }
+  }
+}
+
+export function validateExternalDocs(value: unknown, filePath: string, pointer: string): void {
+  if (!isPlainObject(value)) {
+    throwValidationError(filePath, pointer, '"externalDocs" must be an object.');
+  }
+  if (typeof value.url !== 'string' || value.url.trim() === '') {
+    throwValidationError(
+      filePath,
+      `${pointer}/url`,
+      'externalDocs "url" must be a non-empty string.',
+    );
+  }
+  if (value.description !== undefined && typeof value.description !== 'string') {
+    throwValidationError(
+      filePath,
+      `${pointer}/description`,
+      'externalDocs "description" must be a string.',
+    );
+  }
 }
 
 export function validateSecurityArray(value: unknown, filePath: string, pointer: string): void {
@@ -22,7 +103,7 @@ export function validateSecurityArray(value: unknown, filePath: string, pointer:
       if (!Array.isArray(scopes) || !scopes.every((s) => typeof s === 'string')) {
         throwValidationError(
           filePath,
-          `${pointer}/${i}/${scheme}`,
+          joinJsonPointer(`${pointer}/${i}`, scheme),
           'Security requirement scopes must be an array of strings.',
         );
       }
@@ -32,19 +113,7 @@ export function validateSecurityArray(value: unknown, filePath: string, pointer:
 
 export function validateRootStructure(doc: Record<string, unknown>, filePath: string): void {
   if (doc.servers !== undefined) {
-    if (!Array.isArray(doc.servers)) {
-      throwValidationError(filePath, '#/servers', '"servers" must be an array.');
-    }
-    for (let i = 0; i < doc.servers.length; i += 1) {
-      const server = doc.servers[i];
-      if (!isPlainObject(server) || typeof server.url !== 'string' || server.url.trim() === '') {
-        throwValidationError(
-          filePath,
-          `#/servers/${i}`,
-          'Each server entry must be an object with a non-empty string "url".',
-        );
-      }
-    }
+    validateServersArray(doc.servers, filePath, '#/servers');
   }
 
   if (doc.tags !== undefined) {
@@ -72,8 +141,43 @@ export function validatePathKey(apiPath: string, filePath: string): void {
   if (!apiPath.startsWith('/')) {
     throwValidationError(
       filePath,
-      `#/paths/${apiPath}`,
+      joinJsonPointer('#/paths', apiPath),
       `Path key "${apiPath}" must start with "/".`,
+    );
+  }
+}
+
+export function validatePathItemFields(
+  pathItem: Record<string, unknown>,
+  filePath: string,
+  pointer: string,
+): void {
+  for (const key of Object.keys(pathItem)) {
+    if (!ALLOWED_PATH_ITEM_FIELDS.has(key) && !key.startsWith('x-')) {
+      throwValidationError(
+        filePath,
+        joinJsonPointer(pointer, key),
+        `Unknown Path Item field "${key}". Only standard OpenAPI Path Item fields and "x-" extensions are allowed.`,
+      );
+    }
+  }
+  for (const field of ['summary', 'description'] as const) {
+    if (pathItem[field] !== undefined && typeof pathItem[field] !== 'string') {
+      throwValidationError(
+        filePath,
+        `${pointer}/${field}`,
+        `Path Item "${field}" must be a string.`,
+      );
+    }
+  }
+  if (pathItem.servers !== undefined) {
+    validateServersArray(pathItem.servers, filePath, `${pointer}/servers`);
+  }
+  if (pathItem.parameters !== undefined && !Array.isArray(pathItem.parameters)) {
+    throwValidationError(
+      filePath,
+      `${pointer}/parameters`,
+      'Path Item "parameters" must be an array.',
     );
   }
 }
@@ -150,6 +254,15 @@ export function validateOperationFields(
   filePath: string,
   pointer: string,
 ): void {
+  for (const key of Object.keys(op)) {
+    if (!ALLOWED_OPERATION_FIELDS.has(key) && !key.startsWith('x-')) {
+      throwValidationError(
+        filePath,
+        joinJsonPointer(pointer, key),
+        `Unknown operation field "${key}". Only standard OpenAPI operation fields and "x-" extensions are allowed.`,
+      );
+    }
+  }
   for (const field of ['operationId', 'summary', 'description'] as const) {
     if (op[field] !== undefined && typeof op[field] !== 'string') {
       throwValidationError(
@@ -158,6 +271,13 @@ export function validateOperationFields(
         `Operation "${field}" must be a string.`,
       );
     }
+  }
+  if (op.deprecated !== undefined && typeof op.deprecated !== 'boolean') {
+    throwValidationError(
+      filePath,
+      `${pointer}/deprecated`,
+      'Operation "deprecated" must be a boolean.',
+    );
   }
   if (op.tags !== undefined) {
     if (!Array.isArray(op.tags) || !op.tags.every((t) => typeof t === 'string')) {
@@ -170,6 +290,28 @@ export function validateOperationFields(
   }
   if (op.security !== undefined) {
     validateSecurityArray(op.security, filePath, `${pointer}/security`);
+  }
+  if (op.servers !== undefined) {
+    validateServersArray(op.servers, filePath, `${pointer}/servers`);
+  }
+  if (op.externalDocs !== undefined) {
+    validateExternalDocs(op.externalDocs, filePath, `${pointer}/externalDocs`);
+  }
+  if (op.callbacks !== undefined && !isPlainObject(op.callbacks)) {
+    throwValidationError(
+      filePath,
+      `${pointer}/callbacks`,
+      'Operation "callbacks" must be an object.',
+    );
+  }
+  if (op.servers !== undefined) {
+    validateServersArray(op.servers, filePath, `${pointer}/servers`);
+  }
+  if (op.externalDocs !== undefined) {
+    validateExternalDocs(op.externalDocs, filePath, `${pointer}/externalDocs`);
+  }
+  if (op.callbacks !== undefined && !isPlainObject(op.callbacks)) {
+    throwValidationError(filePath, `${pointer}/callbacks`, 'Operation "callbacks" must be an object.');
   }
   if (op.parameters !== undefined && !Array.isArray(op.parameters)) {
     throwValidationError(
@@ -213,7 +355,7 @@ export function validateRequestBodyObject(
     if (!isPlainObject(mediaObj)) {
       throwValidationError(
         filePath,
-        `${pointer}/content/${mediaType}`,
+        joinJsonPointer(`${pointer}/content`, mediaType),
         `Media type "${mediaType}" must be an object.`,
       );
     }
@@ -226,14 +368,21 @@ export function validateResponsesMap(
   filePath: string,
   pointer: string,
 ): Record<string, unknown> {
+  if (raw === undefined || raw === null) {
+    throwValidationError(filePath, pointer, 'Operation must define a required "responses" object.');
+  }
   if (!isPlainObject(raw)) {
     throwValidationError(filePath, pointer, 'Operation "responses" must be an object.');
   }
-  for (const statusCode of Object.keys(raw)) {
+  const keys = Object.keys(raw);
+  if (keys.length === 0) {
+    throwValidationError(filePath, pointer, 'Operation "responses" must not be empty.');
+  }
+  for (const statusCode of keys) {
     if (!VALID_STATUS_CODE.test(statusCode)) {
       throwValidationError(
         filePath,
-        `${pointer}/${statusCode}`,
+        joinJsonPointer(pointer, statusCode),
         `Invalid response status code "${statusCode}". Expected "default", 1XX-5XX, or a 3-digit HTTP status code.`,
       );
     }

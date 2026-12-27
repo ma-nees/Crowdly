@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { inspectOpenApiSpec } from '../../src/openapi/inspector.js';
+import { escapeJsonPointer, joinJsonPointer } from '../../src/openapi/validator.js';
 
 describe('OpenAPI inspector unit tests', () => {
   let tempDir: string;
@@ -334,5 +335,279 @@ describe('OpenAPI inspector unit tests', () => {
       await writeFile(p, JSON.stringify(c.spec), 'utf8');
       await expect(inspectOpenApiSpec(p)).rejects.toThrow(c.expected);
     }
+  });
+
+  it('enforces required responses, strict Path Item and operation fields, and allows x- extensions', async () => {
+    const strictCases: Array<{ name: string; spec: Record<string, unknown>; expected: RegExp }> = [
+      {
+        name: 'missing-responses',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: { '/a': { get: {} } },
+        },
+        expected: /required "responses"/,
+      },
+      {
+        name: 'null-responses',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: { '/a': { get: { responses: null } } },
+        },
+        expected: /required "responses"/,
+      },
+      {
+        name: 'empty-responses',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: { '/a': { get: { responses: {} } } },
+        },
+        expected: /must not be empty/,
+      },
+      {
+        name: 'unknown-path-item-field',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: { '/a': { bogus: true } },
+        },
+        expected: /Unknown Path Item field "bogus"/,
+      },
+      {
+        name: 'uppercase-method-rejected',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: { '/a': { GET: { responses: { '200': { description: 'OK' } } } } },
+        },
+        expected: /Unknown Path Item field "GET"/,
+      },
+      {
+        name: 'invalid-deprecated',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: {
+            '/a': { get: { deprecated: 'yes', responses: { '200': { description: 'OK' } } } },
+          },
+        },
+        expected: /"deprecated" must be a boolean/,
+      },
+      {
+        name: 'invalid-external-docs',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: {
+            '/a': {
+              get: { externalDocs: { url: '' }, responses: { '200': { description: 'OK' } } },
+            },
+          },
+        },
+        expected: /externalDocs "url"/,
+      },
+      {
+        name: 'unknown-operation-field',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: {
+            '/a': { get: { unknownField: 123, responses: { '200': { description: 'OK' } } } },
+          },
+        },
+        expected: /Unknown operation field "unknownField"/,
+      },
+    ];
+
+    for (const c of strictCases) {
+      const p = path.join(tempDir, `strict-${c.name}.json`);
+      await writeFile(p, JSON.stringify(c.spec), 'utf8');
+      await expect(inspectOpenApiSpec(p)).rejects.toThrow(c.expected);
+    }
+
+    // Valid x- extensions, default, and wildcard 2XX responses
+    const extPath = path.join(tempDir, 'valid-ext.json');
+    await writeFile(
+      extPath,
+      JSON.stringify({
+        openapi: '3.0.3',
+        info: { title: 'Ext', version: '1.0' },
+        paths: {
+          '/items~1/v2': {
+            'x-rate-limit': 100,
+            get: {
+              'x-custom': true,
+              deprecated: false,
+              externalDocs: { url: 'https://docs.example.com' },
+              responses: {
+                default: { description: 'Default' },
+                '2XX': { description: 'Success' },
+              },
+            },
+          },
+        },
+      }),
+      'utf8',
+    );
+    const result = await inspectOpenApiSpec(extPath);
+    expect(result.totalEndpoints).toBe(1);
+    expect(result.endpoints[0]?.responses).toEqual(['default', '2XX']);
+  });
+
+  it('escapes ~ and / in JSON Pointer segments per RFC 6901', async () => {
+    expect(escapeJsonPointer('/a~b/c')).toBe('~1a~0b~1c');
+    expect(joinJsonPointer('#/paths', '/a~b/c')).toBe('#/paths/~1a~0b~1c');
+
+    const ptrPath = path.join(tempDir, 'ptr-escape.json');
+    await writeFile(
+      ptrPath,
+      JSON.stringify({
+        openapi: '3.0.3',
+        info: { title: 'Ptr', version: '1.0' },
+        paths: {
+          '/a~b/c': {
+            get: { responses: {} },
+          },
+        },
+      }),
+      'utf8',
+    );
+    await expect(inspectOpenApiSpec(ptrPath)).rejects.toThrow('#/paths/~1a~0b~1c/get/responses');
+  });
+
+  it('enforces required responses, strict Path Item and operation fields, and allows x- extensions', async () => {
+    const strictCases: Array<{ name: string; spec: Record<string, unknown>; expected: RegExp }> = [
+      {
+        name: 'missing-responses',
+        spec: { openapi: '3.0.3', info: { title: 'A', version: '1' }, paths: { '/a': { get: {} } } },
+        expected: /required "responses"/,
+      },
+      {
+        name: 'null-responses',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: { '/a': { get: { responses: null } } },
+        },
+        expected: /required "responses"/,
+      },
+      {
+        name: 'empty-responses',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: { '/a': { get: { responses: {} } } },
+        },
+        expected: /must not be empty/,
+      },
+      {
+        name: 'unknown-path-item-field',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: { '/a': { bogus: true } },
+        },
+        expected: /Unknown Path Item field "bogus"/,
+      },
+      {
+        name: 'uppercase-method-rejected',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: { '/a': { GET: { responses: { '200': { description: 'OK' } } } } },
+        },
+        expected: /Unknown Path Item field "GET"/,
+      },
+      {
+        name: 'invalid-deprecated',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: {
+            '/a': { get: { deprecated: 'yes', responses: { '200': { description: 'OK' } } } },
+          },
+        },
+        expected: /"deprecated" must be a boolean/,
+      },
+      {
+        name: 'invalid-external-docs',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: {
+            '/a': { get: { externalDocs: { url: '' }, responses: { '200': { description: 'OK' } } } },
+          },
+        },
+        expected: /externalDocs "url"/,
+      },
+      {
+        name: 'unknown-operation-field',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: {
+            '/a': { get: { unknownField: 123, responses: { '200': { description: 'OK' } } } },
+          },
+        },
+        expected: /Unknown operation field "unknownField"/,
+      },
+    ];
+
+    for (const c of strictCases) {
+      const p = path.join(tempDir, `strict-${c.name}.json`);
+      await writeFile(p, JSON.stringify(c.spec), 'utf8');
+      await expect(inspectOpenApiSpec(p)).rejects.toThrow(c.expected);
+    }
+
+    // Valid x- extensions, default, and wildcard 2XX responses
+    const extPath = path.join(tempDir, 'valid-ext.json');
+    await writeFile(
+      extPath,
+      JSON.stringify({
+        openapi: '3.0.3',
+        info: { title: 'Ext', version: '1.0' },
+        paths: {
+          '/items~1/v2': {
+            'x-rate-limit': 100,
+            get: {
+              'x-custom': true,
+              deprecated: false,
+              externalDocs: { url: 'https://docs.example.com' },
+              responses: {
+                default: { description: 'Default' },
+                '2XX': { description: 'Success' },
+              },
+            },
+          },
+        },
+      }),
+      'utf8',
+    );
+    const result = await inspectOpenApiSpec(extPath);
+    expect(result.totalEndpoints).toBe(1);
+    expect(result.endpoints[0]?.responses).toEqual(['default', '2XX']);
+  });
+
+  it('escapes ~ and / in JSON Pointer segments per RFC 6901', async () => {
+    expect(escapeJsonPointer('/a~b/c')).toBe('~1a~0b~1c');
+    expect(joinJsonPointer('#/paths', '/a~b/c')).toBe('#/paths/~1a~0b~1c');
+
+    const ptrPath = path.join(tempDir, 'ptr-escape.json');
+    await writeFile(
+      ptrPath,
+      JSON.stringify({
+        openapi: '3.0.3',
+        info: { title: 'Ptr', version: '1.0' },
+        paths: {
+          '/a~b/c': {
+            get: { responses: {} },
+          },
+        },
+      }),
+      'utf8',
+    );
+    await expect(inspectOpenApiSpec(ptrPath)).rejects.toThrow('#/paths/~1a~0b~1c/get/responses');
   });
 });

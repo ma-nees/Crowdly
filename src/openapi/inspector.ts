@@ -10,8 +10,10 @@ import type {
 import {
   assertNoDuplicateParameters,
   isPlainObject,
+  joinJsonPointer,
   validateOperationFields,
   validateParameterObject,
+  validatePathItemFields,
   validatePathKey,
   validateRequestBodyObject,
   validateResponseObject,
@@ -61,7 +63,7 @@ function mergeParameters(
 }
 
 /**
- * Loads, structurally validates, and inspects a local OpenAPI 3.0.x / 3.1.x specification.
+ * Loads, strictly validates, and inspects a local OpenAPI 3.0.x / 3.1.x specification.
  */
 export async function inspectOpenApiSpec(specPath: string): Promise<OpenApiInspectionResult> {
   const { filePath, baseDir, document } = await loadOpenApiSpec(specPath);
@@ -100,11 +102,12 @@ export async function inspectOpenApiSpec(specPath: string): Promise<OpenApiInspe
 
   for (const [apiPath, rawPathItem] of Object.entries(pathsObj as Record<string, unknown>)) {
     validatePathKey(apiPath, filePath);
+    const pathPointer = joinJsonPointer('#/paths', apiPath);
 
     const pathItemResolved = await resolver.resolve(rawPathItem);
     if (!isPlainObject(pathItemResolved)) {
       throw new Error(
-        `OpenAPI validation error in "${filePath}" at #/paths/${apiPath}: Path item must be an object.`,
+        `OpenAPI validation error in "${filePath}" at ${pathPointer}: Path item must be an object.`,
       );
     }
 
@@ -113,13 +116,10 @@ export async function inspectOpenApiSpec(specPath: string): Promise<OpenApiInspe
       continue;
     }
 
+    validatePathItemFields(pathItemResolved, filePath, pathPointer);
+
     const sharedParams: OpenApiParameter[] = [];
-    if (pathItemResolved.parameters !== undefined) {
-      if (!Array.isArray(pathItemResolved.parameters)) {
-        throw new Error(
-          `OpenAPI validation error in "${filePath}" at #/paths/${apiPath}/parameters: Must be an array.`,
-        );
-      }
+    if (Array.isArray(pathItemResolved.parameters)) {
       for (let i = 0; i < pathItemResolved.parameters.length; i += 1) {
         const resolvedParam = await resolver.resolve(pathItemResolved.parameters[i]);
         if (isPlainObject(resolvedParam) && '__circularRef' in resolvedParam) {
@@ -129,21 +129,21 @@ export async function inspectOpenApiSpec(specPath: string): Promise<OpenApiInspe
         const validated = validateParameterObject(
           resolvedParam,
           filePath,
-          `#/paths/${apiPath}/parameters/${i}`,
+          `${pathPointer}/parameters/${i}`,
         );
         sharedParams.push(toParameter(validated));
       }
-      assertNoDuplicateParameters(sharedParams, filePath, `#/paths/${apiPath}/parameters`);
+      assertNoDuplicateParameters(sharedParams, filePath, `${pathPointer}/parameters`);
     }
 
     for (const [key, rawOperation] of Object.entries(pathItemResolved)) {
-      const lowerMethod = key.toLowerCase();
-      if (!HTTP_METHODS.has(lowerMethod)) {
+      // Case-sensitive HTTP method matching per OpenAPI specification
+      if (!HTTP_METHODS.has(key)) {
         continue;
       }
 
-      const method = lowerMethod.toUpperCase() as OpenApiHttpMethod;
-      const opPointer = `#/paths/${apiPath}/${lowerMethod}`;
+      const method = key.toUpperCase() as OpenApiHttpMethod;
+      const opPointer = joinJsonPointer(pathPointer, key);
       const opResolved = await resolver.resolve(rawOperation);
 
       if (!isPlainObject(opResolved)) {
@@ -196,24 +196,27 @@ export async function inspectOpenApiSpec(specPath: string): Promise<OpenApiInspe
         }
       }
 
+      // Every OpenAPI operation MUST define a valid, non-empty `responses` object
+      const responsesMap = validateResponsesMap(
+        opResolved.responses,
+        filePath,
+        `${opPointer}/responses`,
+      );
       const responses: string[] = [];
-      if (opResolved.responses !== undefined) {
-        const responsesMap = validateResponsesMap(
-          opResolved.responses,
-          filePath,
-          `${opPointer}/responses`,
-        );
-        for (const [statusCode, rawResp] of Object.entries(responsesMap)) {
-          const resolvedResp = await resolver.resolve(rawResp);
-          if (isPlainObject(resolvedResp) && '__circularRef' in resolvedResp) {
-            warnings.push(
-              `Circular $ref detected in response "${statusCode}" for ${method} ${apiPath}.`,
-            );
-            continue;
-          }
-          validateResponseObject(resolvedResp, filePath, `${opPointer}/responses/${statusCode}`);
-          responses.push(statusCode);
+      for (const [statusCode, rawResp] of Object.entries(responsesMap)) {
+        const resolvedResp = await resolver.resolve(rawResp);
+        if (isPlainObject(resolvedResp) && '__circularRef' in resolvedResp) {
+          warnings.push(
+            `Circular $ref detected in response "${statusCode}" for ${method} ${apiPath}.`,
+          );
+          continue;
         }
+        validateResponseObject(
+          resolvedResp,
+          filePath,
+          joinJsonPointer(`${opPointer}/responses`, statusCode),
+        );
+        responses.push(statusCode);
       }
 
       const summary = typeof opResolved.summary === 'string' ? opResolved.summary : undefined;
@@ -234,9 +237,6 @@ export async function inspectOpenApiSpec(specPath: string): Promise<OpenApiInspe
       }
       if (!operationId) {
         warnings.push(`${method} ${apiPath} is missing an operationId.`);
-      }
-      if (responses.length === 0) {
-        warnings.push(`${method} ${apiPath} has no documented responses.`);
       }
 
       methodBreakdown[method] = (methodBreakdown[method] ?? 0) + 1;
