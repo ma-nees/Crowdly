@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { registerConfigCommand } from '../commands/config.js';
 import { registerHistoryCommand } from '../commands/history.js';
 import { registerInitCommand } from '../commands/init.js';
+import { registerOpenApiCommand } from '../commands/openapi.js';
 import { registerReplayCommand } from '../commands/replay.js';
 import { registerTestCommand } from '../commands/test.js';
 
@@ -25,6 +26,7 @@ export function createProgram(): Command {
   registerConfigCommand(program);
   registerHistoryCommand(program);
   registerReplayCommand(program);
+  registerOpenApiCommand(program);
 
   return program;
 }

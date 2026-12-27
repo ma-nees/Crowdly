@@ -1,0 +1,56 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Crowdly Sample API",
+    "version": "1.2.0"
+  },
+  "security": [{ "bearerAuth": [] }],
+  "components": {
+    "parameters": {
+      "LimitParam": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "description": "Max items to return"
+      }
+    }
+  },
+  "paths": {
+    "/users": {
+      "parameters": [
+        {
+          "name": "X-Tenant-Id",
+          "in": "header",
+          "required": true
+        }
+      ],
+      "get": {
+        "operationId": "listUsers",
+        "summary": "List users",
+        "tags": ["users"],
+        "parameters": [{ "$ref": "#/components/parameters/LimitParam" }],
+        "responses": {
+          "200": { "description": "OK" }
+        }
+      },
+      "post": {
+        "operationId": "createUser",
+        "summary": "Create user",
+        "tags": ["users"],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "type": "object" }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Created" },
+          "400": { "description": "Bad Request" }
+        }
+      }
+    }
+  }
+}

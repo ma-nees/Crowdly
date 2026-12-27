@@ -34,3 +34,13 @@ export {
   type ReportGeneratorOptions,
   type TimelineEvent,
 } from './reports/types.js';
+export { inspectOpenApiSpec } from './openapi/inspector.js';
+export { loadOpenApiSpec, type LoadedOpenApiSpec } from './openapi/loader.js';
+export { LocalRefResolver, isRemoteRef } from './openapi/ref-resolver.js';
+export type {
+  OpenApiEndpoint,
+  OpenApiHttpMethod,
+  OpenApiInspectionResult,
+  OpenApiParameter,
+  OpenApiRequestBody,
+} from './openapi/types.js';
