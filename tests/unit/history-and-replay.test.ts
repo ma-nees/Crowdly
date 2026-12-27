@@ -89,4 +89,15 @@ describe('History storage & replay', () => {
     expect(cmd).toContain('--report');
     expect(cmd).toContain('my reports');
   });
+
+  it('quotes shell-sensitive characters and supports custom reportDirOverride', () => {
+    const cmd = formatReplayCommand(
+      makeEntry('xyz99999', {
+        targetUrl: 'http://localhost:3000/api?a=1&b=$HOME',
+      }),
+      'C:\\my reports\\run & 1',
+    );
+    expect(cmd).toContain("'http://localhost:3000/api?a=1&b=$HOME'");
+    expect(cmd).toContain("'C:\\my reports\\run & 1'");
+  });
 });

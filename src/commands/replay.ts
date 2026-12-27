@@ -8,6 +8,7 @@ interface ReplayOptions {
   dryRun?: boolean;
   execute?: boolean;
   authorized?: boolean;
+  report?: string;
 }
 
 export function registerReplayCommand(program: Command): void {
@@ -22,6 +23,7 @@ export function registerReplayCommand(program: Command): void {
       'Freshly confirm you own or are authorized to test a non-localhost target',
       false,
     )
+    .option('--report <dir>', 'Specify a fresh report output directory for the replayed run')
     .action(async (id: string | undefined, options: ReplayOptions) => {
       try {
         const history = await readHistory();
@@ -38,8 +40,8 @@ export function registerReplayCommand(program: Command): void {
           return;
         }
 
-        const cmdString = formatReplayCommand(entry);
-        console.log(`Reconstructed command:\n  ${cmdString}`);
+        const cmdString = formatReplayCommand(entry, options.report);
+        console.log(`Reconstructed command (POSIX-quoted):\n  ${cmdString}`);
 
         if (entry.hadSensitiveHeaders) {
           console.log(
@@ -70,7 +72,7 @@ export function registerReplayCommand(program: Command): void {
           return;
         }
 
-        const args = buildReplayArgs(entry);
+        const args = buildReplayArgs(entry, options.report);
         if (options.authorized) {
           args.push('--authorized');
         }

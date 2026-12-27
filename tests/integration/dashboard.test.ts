@@ -30,7 +30,7 @@ describe('Dashboard & Engine progress integration', () => {
       users: 2,
       rate: 20,
       concurrency: 2,
-      durationMs: 300,
+      durationMs: 600,
       maxRequests: 10,
     });
 

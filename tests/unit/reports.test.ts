@@ -93,6 +93,14 @@ describe('Report serializers & security', () => {
     expect(sanitized).toContain('Bearer [REDACTED]');
   });
 
+  it('never returns raw credentials when redactUrl receives an invalid URL', () => {
+    const malformed = 'not a valid url https://user:secretpass@host/path?token=tok999';
+    const redacted = redactUrl(malformed);
+    expect(redacted).not.toContain('secretpass');
+    expect(redacted).not.toContain('tok999');
+    expect(redacted).toContain('[REDACTED]');
+  });
+
   it('redacts X-Auth-Token and X-Access-Token headers', () => {
     const report = buildReportData(
       createSampleResult({

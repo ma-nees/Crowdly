@@ -240,7 +240,12 @@ export function registerTestCommand(program: Command): void {
           }
         }
 
-        await recordTestRun(result, { reportPath }).catch(() => {});
+        try {
+          await recordTestRun(result, { reportPath });
+        } catch (histError) {
+          const msg = histError instanceof Error ? histError.message : String(histError);
+          console.warn(`Warning: Failed to save run history: ${msg}`);
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         console.error(`Error: ${message}`);

@@ -63,7 +63,7 @@ export function redactUrl(urlString: string): string {
     }
     return parsed.toString();
   } catch {
-    return urlString;
+    return sanitizeErrorMessage(urlString.replace(/:\/\/[^/@\s]+@/g, '://[REDACTED]@'));
   }
 }
 

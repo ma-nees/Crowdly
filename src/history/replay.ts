@@ -11,7 +11,7 @@ export function getReplayReportDir(reportPath: string): string {
  * Reconstructs safe, non-sensitive CLI arguments from a stored HistoryEntry.
  * Never includes credentials, headers, request bodies, or historical --authorized flags.
  */
-export function buildReplayArgs(entry: HistoryEntry): string[] {
+export function buildReplayArgs(entry: HistoryEntry, reportDirOverride?: string): string[] {
   const args = [
     'test',
     entry.targetUrl,
@@ -33,14 +33,18 @@ export function buildReplayArgs(entry: HistoryEntry): string[] {
     entry.method,
   ];
 
-  if (entry.reportPath) {
+  if (reportDirOverride) {
+    args.push('--report', reportDirOverride);
+  } else if (entry.reportPath) {
     args.push('--report', getReplayReportDir(entry.reportPath));
   }
 
   return args;
 }
 
-export function formatReplayCommand(entry: HistoryEntry): string {
-  const args = buildReplayArgs(entry).map((arg) => (arg.includes(' ') ? `"${arg}"` : arg));
+export function formatReplayCommand(entry: HistoryEntry, reportDirOverride?: string): string {
+  const args = buildReplayArgs(entry, reportDirOverride).map((arg) =>
+    /[\s"'$&\\|;<>()]/.test(arg) ? `'${arg.replace(/'/g, "'\\''")}'` : arg,
+  );
   return `crowdly ${args.join(' ')}`;
 }

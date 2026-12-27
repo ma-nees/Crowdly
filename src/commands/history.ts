@@ -1,5 +1,6 @@
 import type { Command } from 'commander';
 import { readHistory } from '../history/storage.js';
+import { redactUrl } from '../reports/serializers.js';
 
 interface HistoryOptions {
   limit?: string;
@@ -31,7 +32,7 @@ export function registerHistoryCommand(program: Command): void {
               : '0.0%';
           const dur = `${(entry.elapsedMs / 1_000).toFixed(2)}s`;
           console.log(
-            `${entry.id.padEnd(10)}${entry.timestamp.padEnd(26)}${entry.method.padEnd(8)}${String(entry.totalRequests).padEnd(10)}${successPct.padEnd(10)}${dur.padEnd(10)}${entry.targetUrl}`,
+            `${entry.id.padEnd(10)}${entry.timestamp.padEnd(26)}${entry.method.padEnd(8)}${String(entry.totalRequests).padEnd(10)}${successPct.padEnd(10)}${dur.padEnd(10)}${redactUrl(entry.targetUrl)}`,
           );
           if (entry.reportPath) {
             console.log(`          Report: ${entry.reportPath}`);
