@@ -131,6 +131,22 @@ describe('Report serializers & security', () => {
     expect(sanitizeErrorMessage('failed: https://[::1')).toBe('failed: https://[::1');
   });
 
+  it('redacts custom non-standard API-key query parameter names case-insensitively', () => {
+    const customNames = ['private-token', 'internalAccessKey'];
+    const url =
+      'https://api.example.com/v1/data?private-token=priv99&InternalAccessKey=int88&page=3';
+    const redacted = redactUrl(url, customNames);
+    expect(redacted).not.toContain('priv99');
+    expect(redacted).not.toContain('int88');
+    expect(redacted).toContain('private-token=%5BREDACTED%5D');
+    expect(redacted).toContain('InternalAccessKey=%5BREDACTED%5D');
+    expect(redacted).toContain('page=3');
+
+    const errMsg = sanitizeErrorMessage(`GET ${url} failed`, customNames);
+    expect(errMsg).not.toContain('priv99');
+    expect(errMsg).not.toContain('int88');
+  });
+
   it('redacts X-Auth-Token and X-Access-Token headers', () => {
     const report = buildReportData(
       createSampleResult({

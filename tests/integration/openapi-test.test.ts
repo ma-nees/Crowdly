@@ -1,6 +1,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -81,7 +82,64 @@ describe('CLI test --spec integration', () => {
       expect(output).toContain(`GET ${baseUrl}/users?limit=2`);
       expect(output).toContain(`POST ${baseUrl}/users`);
       expect(output).toContain('Execution mode: sequential');
+      expect(output).toContain('--- Combined OpenAPI Summary (sequential) ---');
       expect(output).not.toContain('super-secret-jwt');
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it('generates one combined HTML and JSON report for multi-operation OpenAPI runs without leaking secrets', async () => {
+    const specPath = path.resolve('tests/fixtures/openapi-3.0.json');
+    const reportDir = path.join(tempDir, 'combined-report');
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    try {
+      const program = createProgram();
+      await program.parseAsync([
+        'node',
+        'crowdly',
+        'test',
+        '--spec',
+        specPath,
+        '--server',
+        baseUrl,
+        '--tag',
+        'users',
+        '--param',
+        'X-Tenant-Id=tenant-1',
+        '--header',
+        'Authorization: Bearer combined-secret-token',
+        '--body',
+        '{"name":"Ada"}',
+        '--max-requests',
+        '2',
+        '--duration',
+        '1s',
+        '--rate',
+        '20',
+        '--users',
+        '2',
+        '--no-progress',
+        '--report',
+        reportDir,
+      ]);
+
+      expect(existsSync(path.join(reportDir, 'index.html'))).toBe(true);
+      const reportRaw = await readFile(path.join(reportDir, 'report.json'), 'utf8');
+      const htmlRaw = await readFile(path.join(reportDir, 'index.html'), 'utf8');
+      expect(reportRaw).not.toContain('combined-secret-token');
+      expect(htmlRaw).not.toContain('combined-secret-token');
+      expect(htmlRaw).toContain('Execution Mode: <strong>Sequential</strong>');
+      expect(htmlRaw).toContain('<h2>Operations Breakdown</h2>');
+      expect(htmlRaw).toContain('<h2>Skipped Operations</h2>');
+      expect(htmlRaw).toContain('listUsers');
+      expect(htmlRaw).toContain('createUser');
+
+      const reportJson = JSON.parse(reportRaw);
+      expect(reportJson.executionMode).toBe('sequential');
+      expect(reportJson.operations).toHaveLength(2);
+      expect(reportJson.summary.totalRequests).toBe(4);
     } finally {
       logSpy.mockRestore();
     }

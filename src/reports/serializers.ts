@@ -44,32 +44,56 @@ export function safeJsonForHtml(data: unknown): string {
     .replace(/\u2029/g, '\\u2029');
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /**
  * Pure, non-recursive credential redactor for raw text and malformed URLs.
  * Must NEVER call redactUrl() or sanitizeErrorMessage().
  */
-function redactCredentialsInText(value: string): string {
+function redactCredentialsInText(value: string, extraSensitiveParams?: Iterable<string>): string {
   let sanitized = value.replace(/:\/\/[^/@\s]+@/g, '://[REDACTED]@');
   sanitized = sanitized.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [REDACTED]');
-  sanitized = sanitized.replace(
-    /\b(token|access_token|refresh_token|api_key|apikey|key|client_secret|secret|password|passwd|auth|authorization|signature|sig|cookie|session|session_id|sid|jwt)=([^\s&;"'#)]+)/gi,
-    '$1=[REDACTED]',
-  );
+  const extraList = extraSensitiveParams
+    ? Array.from(extraSensitiveParams)
+        .map((p) => p.trim())
+        .filter((p) => p.length > 0)
+        .map(escapeRegExp)
+    : [];
+  const baseNames =
+    'token|access_token|refresh_token|api_key|apikey|key|client_secret|secret|password|passwd|auth|authorization|signature|sig|cookie|session|session_id|sid|jwt';
+  const pattern = extraList.length > 0 ? `${baseNames}|${extraList.join('|')}` : baseNames;
+  const regex = new RegExp(`\\b(${pattern})=([^\\s&;"'#)]+)`, 'gi');
+  sanitized = sanitized.replace(regex, '$1=[REDACTED]');
   return sanitized;
 }
 
 /**
  * Dedicated, non-recursive fallback for malformed URLs that fail `new URL()`.
  */
-export function redactMalformedUrl(urlString: string): string {
-  return redactCredentialsInText(urlString);
+export function redactMalformedUrl(
+  urlString: string,
+  extraSensitiveParams?: Iterable<string>,
+): string {
+  return redactCredentialsInText(urlString, extraSensitiveParams);
 }
 
 /**
  * Redacts credentials and sensitive query parameter values from a URL string.
  * Never throws on malformed input and never recurses back into sanitizeErrorMessage().
  */
-export function redactUrl(urlString: string): string {
+export function redactUrl(urlString: string, extraSensitiveParams?: Iterable<string>): string {
+  const sensitiveSet = new Set(SENSITIVE_QUERY_PARAMS);
+  if (extraSensitiveParams) {
+    for (const p of extraSensitiveParams) {
+      const lower = p.trim().toLowerCase();
+      if (lower.length > 0) {
+        sensitiveSet.add(lower);
+      }
+    }
+  }
+
   try {
     const parsed = new URL(urlString);
     if (parsed.username) {
@@ -79,13 +103,13 @@ export function redactUrl(urlString: string): string {
       parsed.password = '[REDACTED]';
     }
     for (const [key] of parsed.searchParams.entries()) {
-      if (SENSITIVE_QUERY_PARAMS.has(key.toLowerCase())) {
+      if (sensitiveSet.has(key.toLowerCase())) {
         parsed.searchParams.set(key, '[REDACTED]');
       }
     }
     return parsed.toString();
   } catch {
-    return redactMalformedUrl(urlString);
+    return redactMalformedUrl(urlString, sensitiveSet);
   }
 }
 
@@ -94,7 +118,12 @@ export function redactUrl(urlString: string): string {
  * while preserving error codes and diagnostic context.
  * Strictly acyclic: sanitizeErrorMessage -> redactUrl -> redactMalformedUrl -> redactCredentialsInText.
  */
-export function sanitizeErrorMessage(message: string): string {
-  const withRedactedUrls = message.replace(/https?:\/\/[^\s"'<>]+/gi, (match) => redactUrl(match));
-  return redactCredentialsInText(withRedactedUrls);
+export function sanitizeErrorMessage(
+  message: string,
+  extraSensitiveParams?: Iterable<string>,
+): string {
+  const withRedactedUrls = message.replace(/https?:\/\/[^\s"'<>]+/gi, (match) =>
+    redactUrl(match, extraSensitiveParams),
+  );
+  return redactCredentialsInText(withRedactedUrls, extraSensitiveParams);
 }

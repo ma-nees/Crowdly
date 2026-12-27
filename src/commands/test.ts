@@ -5,7 +5,8 @@ import { HttpMethodSchema, parseDurationMs } from '../config/schema.js';
 import { LiveDashboard } from '../dashboard/dashboard.js';
 import { LoadTestEngine, type LoadTestResult } from '../engine/engine.js';
 import { recordTestRun } from '../history/recorder.js';
-import { buildOpenApiTestPlan } from '../openapi/planner.js';
+import { buildOpenApiTestPlan, type PlannedOperation } from '../openapi/planner.js';
+import { combineOpenApiResults } from '../reports/combined.js';
 import { generateReport } from '../reports/report-generator.js';
 import { redactUrl } from '../reports/serializers.js';
 import { redactHeaders } from '../safety/validation.js';
@@ -219,11 +220,13 @@ export function registerTestCommand(program: Command): void {
             : Boolean(cfg?.target.authorized ?? options.authorized);
 
           let cancelled = false;
+          const runStartedAt = new Date();
+          const executed: Array<{ operation: PlannedOperation; result: LoadTestResult }> = [];
           for (const op of plan.selected) {
             if (cancelled) {
               break;
             }
-            const safeOpUrl = redactUrl(op.url);
+            const safeOpUrl = redactUrl(op.url, op.sensitiveQueryParams);
             const engine = new LoadTestEngine({
               url: op.url,
               method: op.method,
@@ -238,39 +241,76 @@ export function registerTestCommand(program: Command): void {
               timeoutMs,
               authorized,
             });
+            const dashboard = new LiveDashboard({
+              targetUrl: safeOpUrl,
+              method: op.method,
+              noProgress: options.progress === false,
+            });
+
             const onSigInt = () => {
               cancelled = true;
-              console.log('\nStopping OpenAPI load test gracefully...');
+              if (!dashboard.isEnabled()) {
+                console.log('\nStopping OpenAPI load test gracefully...');
+              }
               engine.stop();
             };
             process.once('SIGINT', onSigInt);
 
-            console.log(`\nStarting Crowdly load test against ${op.method} ${safeOpUrl}`);
-            const startedAt = new Date();
+            if (!dashboard.isEnabled()) {
+              console.log(`\nStarting Crowdly load test against ${op.method} ${safeOpUrl}`);
+            }
+            dashboard.start();
             let result: LoadTestResult;
             try {
-              result = await engine.run();
+              result = await engine.run({
+                onProgress: (progress) => dashboard.update(progress),
+                progressIntervalMs: 500,
+              });
             } finally {
+              dashboard.stop();
               process.removeListener('SIGINT', onSigInt);
             }
-            const endedAt = new Date();
-            console.log(formatResult(result));
+            console.log(formatResult({ ...result, config: { ...result.config, url: safeOpUrl } }));
+            executed.push({ operation: op, result });
+          }
+
+          const runEndedAt = new Date();
+          if (executed.length > 0) {
+            const combinedResult = combineOpenApiResults(plan, executed);
+            if (executed.length > 1) {
+              console.log('\n--- Combined OpenAPI Summary (sequential) ---');
+              console.log(formatResult(combinedResult.combined));
+            }
 
             let reportPath: string | undefined;
             const reportEnabled = isCli('report')
               ? options.report !== undefined && options.report !== false
               : Boolean(cfg?.report.enabled);
             if (reportEnabled) {
-              const outputDir =
-                typeof options.report === 'string' && plan.selected.length === 1
-                  ? options.report
-                  : undefined;
-              const paths = await generateReport(result, { outputDir, startedAt, endedAt });
-              reportPath = paths.indexHtmlPath;
-              console.log(`Report generated: ${paths.indexHtmlPath}`);
+              const outputDir = typeof options.report === 'string' ? options.report : undefined;
+              try {
+                const paths = await generateReport(combinedResult.combined, {
+                  outputDir,
+                  startedAt: runStartedAt,
+                  endedAt: runEndedAt,
+                  combinedOpenApi: combinedResult,
+                });
+                reportPath = paths.indexHtmlPath;
+                console.log(`\nReport generated: ${paths.indexHtmlPath}`);
+              } catch (reportError) {
+                const msg =
+                  reportError instanceof Error ? reportError.message : String(reportError);
+                console.error(`\nFailed to generate report: ${msg}`);
+                process.exitCode = 1;
+              }
             }
+
             try {
-              await recordTestRun(result, { reportPath });
+              const allSensitiveParams = plan.selected.flatMap((o) => o.sensitiveQueryParams ?? []);
+              await recordTestRun(combinedResult.combined, {
+                reportPath,
+                sensitiveQueryParams: allSensitiveParams,
+              });
             } catch (histError) {
               const msg = histError instanceof Error ? histError.message : String(histError);
               console.warn(`Warning: Failed to save run history: ${msg}`);

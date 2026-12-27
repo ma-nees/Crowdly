@@ -34,6 +34,7 @@ export interface LoadTestResult {
   metrics: MetricsSummary;
   failures: FailureRecord[];
   timeline: TimelineEvent[];
+  latenciesMs?: number[];
 }
 
 /**
@@ -219,6 +220,7 @@ export class LoadTestEngine {
       metrics: summary,
       failures,
       timeline,
+      latenciesMs: collector.getLatencies(),
     };
   }
 }

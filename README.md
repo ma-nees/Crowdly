@@ -52,6 +52,20 @@ Crowdly stores non-sensitive run metadata in `~/.crowdly/history.json` (capped a
 - `crowdly history` lists recent runs with timestamp, target, request count, success rate, duration, and report path.
 - `crowdly replay [id] --dry-run` reconstructs a safe `crowdly test` command without storing or restoring credentials, headers, or request bodies. Pass `--execute` to run it.
 
+## OpenAPI Inspection & Load Testing
+
+Crowdly supports local OpenAPI 3.0.x and 3.1.x JSON/YAML specifications (remote specs and remote `$ref` URLs are rejected for security).
+
+```bash
+node dist/cli/index.js openapi inspect ./openapi.yaml
+node dist/cli/index.js openapi inspect ./openapi.yaml --json
+node dist/cli/index.js test --spec ./openapi.yaml --server http://127.0.0.1:3000 --tag users --param limit=10
+```
+
+- **Server precedence:** `--server` > operation `servers` > path `servers` > root `servers` (supports server URL variables with defaults).
+- **Authentication:** Supports `http` (`bearer`, `basic`) and `apiKey` (`header`, `query`, `cookie`) schemes via `CROWDLY_BEARER_TOKEN`, `CROWDLY_BASIC_AUTH`, `CROWDLY_API_KEY`, `--header`, or `--param`. Alternative security requirement objects use OR semantics (first satisfied alternative wins).
+- **Execution mode:** Multi-operation `--spec` runs execute selected operations **sequentially** through the load-test engine and never invent missing required parameters or request bodies.
+
 ## HTML & JSON Reports
 
 Pass `--report [dir]` to `crowdly test` to generate a self-contained, offline-ready report:

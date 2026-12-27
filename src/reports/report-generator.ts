@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { LoadTestResult } from '../engine/engine.js';
 import { renderHtmlReport } from './html/template.js';
 import { buildReportData } from './report-builder.js';
+import type { CombinedOpenApiResult } from './combined.js';
 import { sanitizeErrorMessage } from './serializers.js';
 import type { GeneratedReportPaths, ReportGeneratorOptions } from './types.js';
 
@@ -25,7 +26,10 @@ export interface ReportFsHooks {
  */
 export async function generateReport(
   result: LoadTestResult,
-  options?: ReportGeneratorOptions & { fsHooks?: ReportFsHooks },
+  options?: ReportGeneratorOptions & {
+    fsHooks?: ReportFsHooks;
+    combinedOpenApi?: CombinedOpenApiResult;
+  },
 ): Promise<GeneratedReportPaths> {
   const writeFn = options?.fsHooks?.writeFile ?? writeFile;
   const renameFn = options?.fsHooks?.rename ?? rename;
@@ -69,10 +73,23 @@ export async function generateReport(
     }));
     const timeline = options?.timeline ?? result.timeline;
 
-    const html = renderHtmlReport(report, failures, timeline);
+    const html = renderHtmlReport(report, failures, timeline, options?.combinedOpenApi);
+    const reportJsonPayload = options?.combinedOpenApi
+      ? {
+          ...report,
+          executionMode: options.combinedOpenApi.executionMode,
+          specTitle: options.combinedOpenApi.specTitle,
+          specVersion: options.combinedOpenApi.specVersion,
+          totalDiscovered: options.combinedOpenApi.totalDiscovered,
+          selectedCount: options.combinedOpenApi.selectedCount,
+          operations: options.combinedOpenApi.operations,
+          skippedOperations: options.combinedOpenApi.skipped,
+        }
+      : report;
+
     const writeResults = await Promise.allSettled([
       writeFn(tempIndex, html, 'utf8'),
-      writeFn(tempReport, JSON.stringify(report, null, 2), 'utf8'),
+      writeFn(tempReport, JSON.stringify(reportJsonPayload, null, 2), 'utf8'),
       writeFn(
         tempFailures,
         JSON.stringify(

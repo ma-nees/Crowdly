@@ -60,6 +60,10 @@ export class MetricsCollector {
     }
   }
 
+  getLatencies(): number[] {
+    return [...this.latenciesMs];
+  }
+
   summarize(elapsedMs: number): MetricsSummary {
     const safeElapsedMs = Math.max(1, elapsedMs);
     const requestsPerSecond = this.totalRequests / (safeElapsedMs / 1_000);

@@ -1,4 +1,5 @@
 import { escapeHtml, safeJsonForHtml } from '../serializers.js';
+import type { CombinedOpenApiResult } from '../combined.js';
 import type { FailureRecord, ReportData, TimelineEvent } from '../types.js';
 import { REPORT_SCRIPTS } from './scripts.js';
 import { REPORT_STYLES } from './styles.js';
@@ -19,6 +20,7 @@ export function renderHtmlReport(
   report: ReportData,
   failures: FailureRecord[],
   timeline: TimelineEvent[],
+  combinedOpenApi?: CombinedOpenApiResult,
 ): string {
   const embeddedPayload = safeJsonForHtml({ report, failures, timeline });
   const statusEntries = Object.entries(report.statusCodes);
@@ -50,6 +52,7 @@ export function renderHtmlReport(
         <div class="meta">Target: <strong>${escapeHtml(report.target.method)} ${escapeHtml(report.target.url)}</strong></div>
         <div class="meta">Started: ${escapeHtml(report.metadata.startedAt)} | Ended: ${escapeHtml(report.metadata.endedAt)} | Duration: ${(report.metadata.durationMs / 1000).toFixed(2)}s</div>
         <div class="meta">Termination: ${escapeHtml(report.termination.reason)} | Generated: ${escapeHtml(report.metadata.generatedAt)}</div>
+        ${combinedOpenApi ? `<div class="meta">Execution Mode: <strong>Sequential</strong> (${escapeHtml(combinedOpenApi.specTitle)} v${escapeHtml(combinedOpenApi.specVersion)})</div>` : ''}
       </div>
       <div class="actions">
         <button id="toggle-theme" type="button">Toggle Theme</button>
@@ -75,6 +78,57 @@ export function renderHtmlReport(
 
     <h2>Error Categories</h2>
     ${errorEntries.length > 0 ? errorEntries.map(([cat, count]) => renderBar(cat, count, maxError)).join('') : '<div class="empty">No errors recorded.</div>'}
+
+    ${
+      combinedOpenApi
+        ? `<h2>Operations Breakdown</h2>
+    ${
+      combinedOpenApi.operations.length > 0
+        ? `<table>
+      <thead><tr><th>Method</th><th>Path</th><th>Operation ID</th><th>Total</th><th>Successful</th><th>Failed</th><th>RPS</th><th>Avg</th><th>P95</th></tr></thead>
+      <tbody>
+        ${combinedOpenApi.operations
+          .map(
+            (op) => `<tr>
+          <td>${escapeHtml(op.method)}</td>
+          <td>${escapeHtml(op.path)}</td>
+          <td>${escapeHtml(op.operationId ?? '-')}</td>
+          <td>${op.totalRequests}</td>
+          <td class="ok">${op.successfulRequests}</td>
+          <td class="${op.failedRequests > 0 ? 'err' : ''}">${op.failedRequests}</td>
+          <td>${op.requestsPerSecond.toFixed(2)}</td>
+          <td>${op.latency.avgMs.toFixed(1)}ms</td>
+          <td>${op.latency.p95Ms.toFixed(1)}ms</td>
+        </tr>`,
+          )
+          .join('')}
+      </tbody>
+    </table>`
+        : '<div class="empty">No operations executed.</div>'
+    }
+
+    <h2>Skipped Operations</h2>
+    ${
+      combinedOpenApi.skipped.length > 0
+        ? `<table>
+      <thead><tr><th>Method</th><th>Path</th><th>Operation ID</th><th>Reason</th></tr></thead>
+      <tbody>
+        ${combinedOpenApi.skipped
+          .map(
+            (s) => `<tr>
+          <td>${escapeHtml(s.method)}</td>
+          <td>${escapeHtml(s.path)}</td>
+          <td>${escapeHtml(s.operationId ?? '-')}</td>
+          <td>${escapeHtml(s.reason)}</td>
+        </tr>`,
+          )
+          .join('')}
+      </tbody>
+    </table>`
+        : '<div class="empty">No skipped operations.</div>'
+    }`
+        : ''
+    }
 
     <h2>Performance Insights</h2>
     ${report.insights

@@ -1,6 +1,7 @@
 import type { HttpMethod } from '../config/schema.js';
 import { inspectOpenApiSpec } from './inspector.js';
 import { loadOpenApiSpec } from './loader.js';
+import { LocalRefResolver } from './ref-resolver.js';
 import { isPlainObject } from './validator.js';
 
 const SUPPORTED_LOAD_METHODS = new Set<HttpMethod>(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
@@ -14,6 +15,7 @@ export interface OpenApiPlanOptions {
   params?: Record<string, string>;
   headers?: Record<string, string>;
   body?: unknown;
+  env?: Record<string, string | undefined>;
 }
 
 export interface PlannedOperation {
@@ -24,6 +26,7 @@ export interface PlannedOperation {
   tags: string[];
   headers: Record<string, string>;
   body?: unknown;
+  sensitiveQueryParams?: string[];
 }
 
 export interface SkippedOperation {
@@ -58,34 +61,192 @@ function matchesSelector(
   return apiPath === trimmed || operationId === trimmed;
 }
 
-function resolveBaseUrl(document: Record<string, unknown>, overrideUrl?: string): string {
-  if (overrideUrl && overrideUrl.trim().length > 0) {
-    return overrideUrl.trim().replace(/\/+$/, '');
+function substituteServerVariables(serverObj: Record<string, unknown>): string {
+  const rawUrl = serverObj.url;
+  if (typeof rawUrl !== 'string' || rawUrl.trim().length === 0) {
+    throw new Error('OpenAPI server entry is missing a valid "url" string.');
   }
-  if (Array.isArray(document.servers) && document.servers.length > 0) {
-    const first = document.servers[0];
-    if (isPlainObject(first) && typeof first.url === 'string' && first.url.trim().length > 0) {
-      return first.url.trim().replace(/\/+$/, '');
+  const variables = isPlainObject(serverObj.variables) ? serverObj.variables : {};
+
+  return rawUrl.trim().replace(/\{([^}]+)\}/g, (_match, varName: string) => {
+    const def = variables[varName];
+    if (isPlainObject(def) && typeof def.default === 'string') {
+      return def.default;
     }
+    throw new Error(
+      `Unresolved server URL variable "{${varName}}" has no default value. Provide an explicit --server <url>.`,
+    );
+  });
+}
+
+function resolveOperationBaseUrl(
+  document: Record<string, unknown>,
+  pathItem: Record<string, unknown> | undefined,
+  operation: Record<string, unknown> | undefined,
+  overrideUrl?: string,
+): string {
+  let candidate: string;
+  if (overrideUrl && overrideUrl.trim().length > 0) {
+    candidate = overrideUrl.trim();
+  } else if (operation && Array.isArray(operation.servers) && operation.servers.length > 0) {
+    const first = operation.servers[0];
+    if (!isPlainObject(first)) {
+      throw new Error('Invalid operation-level server entry. Provide an explicit --server <url>.');
+    }
+    candidate = substituteServerVariables(first);
+  } else if (pathItem && Array.isArray(pathItem.servers) && pathItem.servers.length > 0) {
+    const first = pathItem.servers[0];
+    if (!isPlainObject(first)) {
+      throw new Error('Invalid path-level server entry. Provide an explicit --server <url>.');
+    }
+    candidate = substituteServerVariables(first);
+  } else if (Array.isArray(document.servers) && document.servers.length > 0) {
+    const first = document.servers[0];
+    if (!isPlainObject(first)) {
+      throw new Error('Invalid OpenAPI server entry. Provide an explicit --server <url>.');
+    }
+    candidate = substituteServerVariables(first);
+  } else {
+    throw new Error(
+      'No server URL found in the OpenAPI specification. Provide one explicitly with --server <url>.',
+    );
   }
-  throw new Error(
-    'No server URL found in the OpenAPI specification. Provide one explicitly with --server <url>.',
-  );
+
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    throw new Error('Resolved server URL is not a valid HTTP/HTTPS URL.');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(
+      `Unsupported server URL protocol "${parsed.protocol}". Only http: and https: are supported.`,
+    );
+  }
+  return candidate.replace(/\/+$/, '');
+}
+
+function appendCookie(headers: Record<string, string>, name: string, value: string): void {
+  const existingKey = Object.keys(headers).find((k) => k.toLowerCase() === 'cookie');
+  const pair = `${name}=${encodeURIComponent(value)}`;
+  if (existingKey && headers[existingKey]) {
+    headers[existingKey] = `${headers[existingKey]}; ${pair}`;
+  } else {
+    headers.Cookie = pair;
+  }
+}
+
+async function applySecurityScheme(
+  schemeName: string,
+  securitySchemes: Record<string, unknown>,
+  resolver: LocalRefResolver,
+  headers: Record<string, string>,
+  queryParams: URLSearchParams,
+  params: Record<string, string>,
+  env: Record<string, string | undefined>,
+  sensitiveQueryParams: string[],
+): Promise<string | null> {
+  if (!Object.hasOwn(securitySchemes, schemeName)) {
+    return `Referenced security scheme "${schemeName}" is not defined in components.securitySchemes.`;
+  }
+  const resolved = await resolver.resolve(securitySchemes[schemeName]);
+  if (!isPlainObject(resolved)) {
+    return `Security scheme "${schemeName}" is invalid.`;
+  }
+  const type = resolved.type;
+
+  if (type === 'http') {
+    const httpScheme = typeof resolved.scheme === 'string' ? resolved.scheme.toLowerCase() : '';
+    const hasAuthHeader = Object.keys(headers).some((k) => k.toLowerCase() === 'authorization');
+    if (httpScheme === 'bearer') {
+      if (hasAuthHeader) return null;
+      const token = env.CROWDLY_BEARER_TOKEN;
+      if (!token) {
+        return `Missing credential for bearer security scheme "${schemeName}" (set CROWDLY_BEARER_TOKEN or pass --header "Authorization: Bearer <token>").`;
+      }
+      headers.Authorization = `Bearer ${token}`;
+      return null;
+    }
+    if (httpScheme === 'basic') {
+      if (hasAuthHeader) return null;
+      const basic = env.CROWDLY_BASIC_AUTH;
+      if (!basic) {
+        return `Missing credential for basic security scheme "${schemeName}" (set CROWDLY_BASIC_AUTH=user:pass or pass --header "Authorization: Basic <encoded>").`;
+      }
+      const encoded = Buffer.from(basic, 'utf8').toString('base64');
+      headers.Authorization = `Basic ${encoded}`;
+      return null;
+    }
+    return `Unsupported HTTP authentication scheme "${httpScheme}" in "${schemeName}".`;
+  }
+
+  if (type === 'apiKey') {
+    const apiKeyName = typeof resolved.name === 'string' ? resolved.name : '';
+    const apiKeyIn = typeof resolved.in === 'string' ? resolved.in : '';
+    if (!apiKeyName || !apiKeyIn) {
+      return `Invalid apiKey security scheme "${schemeName}" (missing "name" or "in").`;
+    }
+    const keyVal = params[apiKeyName] ?? env.CROWDLY_API_KEY;
+    if (apiKeyIn === 'header') {
+      const hasHeader = Object.keys(headers).some(
+        (k) => k.toLowerCase() === apiKeyName.toLowerCase(),
+      );
+      if (hasHeader) return null;
+      if (!keyVal) {
+        return `Missing API key for header scheme "${schemeName}" (set CROWDLY_API_KEY or pass --header "${apiKeyName}: <key>").`;
+      }
+      headers[apiKeyName] = keyVal;
+      return null;
+    }
+    if (apiKeyIn === 'query') {
+      sensitiveQueryParams.push(apiKeyName);
+      if (queryParams.has(apiKeyName)) return null;
+      if (!keyVal) {
+        return `Missing API key for query scheme "${schemeName}" (set CROWDLY_API_KEY or pass --param ${apiKeyName}=<key>).`;
+      }
+      queryParams.set(apiKeyName, keyVal);
+      return null;
+    }
+    if (apiKeyIn === 'cookie') {
+      if (!keyVal) {
+        return `Missing API key for cookie scheme "${schemeName}" (set CROWDLY_API_KEY or pass --param ${apiKeyName}=<key>).`;
+      }
+      appendCookie(headers, apiKeyName, keyVal);
+      return null;
+    }
+    return `Unsupported apiKey location "${apiKeyIn}" in "${schemeName}".`;
+  }
+
+  return `Unsupported security scheme type "${String(type)}" in "${schemeName}".`;
 }
 
 /**
  * Converts a local OpenAPI 3.0.x / 3.1.x specification into an executable load-test plan.
- * Never invents missing required parameter values or request bodies.
+ * Never invents missing required parameter values, credentials, or request bodies.
  */
 export async function buildOpenApiTestPlan(options: OpenApiPlanOptions): Promise<OpenApiTestPlan> {
-  const [{ document }, inspection] = await Promise.all([
+  const [{ filePath, baseDir, document }, inspection] = await Promise.all([
     loadOpenApiSpec(options.specPath),
     inspectOpenApiSpec(options.specPath),
   ]);
 
-  const baseUrl = resolveBaseUrl(document, options.serverUrl);
+  const resolver = new LocalRefResolver(document, baseDir, filePath);
+  const components = isPlainObject(document.components) ? document.components : {};
+  const securitySchemes = isPlainObject(components.securitySchemes)
+    ? components.securitySchemes
+    : {};
+
+  const pathsObj = isPlainObject(document.paths) ? document.paths : {};
+  const rootSecurity = Array.isArray(document.security) ? document.security : undefined;
+  let fallbackBaseUrl = '';
+  try {
+    fallbackBaseUrl = resolveOperationBaseUrl(document, undefined, undefined, options.serverUrl);
+  } catch {
+    // Allow operations that define their own path-level or operation-level servers
+  }
   const suppliedParams = options.params ?? {};
   const baseHeaders = options.headers ?? {};
+  const env = options.env ?? process.env;
   const tagSet =
     options.tags && options.tags.length > 0
       ? new Set(options.tags.map((t) => t.trim().toLowerCase()))
@@ -179,12 +340,101 @@ export async function buildOpenApiTestPlan(options: OpenApiPlanOptions): Promise
           missingReason = `Missing required header parameter "${param.name}" (provide via --param ${param.name}=<value> or --header "${param.name}: <value>").`;
           break;
         }
+      } else if (param.in === 'cookie') {
+        if (provided !== undefined) {
+          appendCookie(opHeaders, param.name, provided);
+        } else if (param.required) {
+          missingReason = `Missing required cookie parameter "${param.name}" (provide via --param ${param.name}=<value>).`;
+          break;
+        }
       }
     }
 
     if (missingReason) {
       skipped.push({ method, path: ep.path, operationId: ep.operationId, reason: missingReason });
       continue;
+    }
+
+    const rawPathItem = pathsObj[ep.path];
+    const pathItemResolved =
+      rawPathItem !== undefined ? await resolver.resolve(rawPathItem) : undefined;
+    const pathItemObj = isPlainObject(pathItemResolved) ? pathItemResolved : undefined;
+    const rawOp = pathItemObj ? pathItemObj[method.toLowerCase()] : undefined;
+    const opResolved = rawOp !== undefined ? await resolver.resolve(rawOp) : undefined;
+    const opObj = isPlainObject(opResolved) ? opResolved : undefined;
+
+    const opBaseUrl = resolveOperationBaseUrl(document, pathItemObj, opObj, options.serverUrl);
+    if (!fallbackBaseUrl) {
+      fallbackBaseUrl = opBaseUrl;
+    }
+
+    // Apply OpenAPI security requirement alternatives (OR across array items, AND within each object)
+    let opSensitiveQueryParams: string[] = [];
+    const rawSecurity = opObj && opObj.security !== undefined ? opObj.security : rootSecurity;
+    if (
+      Array.isArray(rawSecurity) &&
+      rawSecurity.length > 0 &&
+      Object.keys(securitySchemes).length > 0
+    ) {
+      let satisfied = false;
+      const errors: string[] = [];
+      let workingHeaders = { ...opHeaders };
+      let workingQuery = new URLSearchParams(queryParams);
+      let workingSensitiveParams: string[] = [];
+
+      for (const reqObj of rawSecurity) {
+        if (!isPlainObject(reqObj)) continue;
+        const candidateHeaders = { ...opHeaders };
+        const candidateQuery = new URLSearchParams(queryParams);
+        const candidateSensitiveParams: string[] = [];
+        let reqErr: string | null = null;
+
+        for (const schemeName of Object.keys(reqObj)) {
+          reqErr = await applySecurityScheme(
+            schemeName,
+            securitySchemes,
+            resolver,
+            candidateHeaders,
+            candidateQuery,
+            suppliedParams,
+            env,
+            candidateSensitiveParams,
+          );
+          if (reqErr) break;
+        }
+
+        if (!reqErr) {
+          workingHeaders = candidateHeaders;
+          workingQuery = candidateQuery;
+          workingSensitiveParams = candidateSensitiveParams;
+          satisfied = true;
+          break;
+        }
+        errors.push(reqErr);
+      }
+
+      if (!satisfied) {
+        skipped.push({
+          method,
+          path: ep.path,
+          operationId: ep.operationId,
+          reason: errors.join(' OR '),
+        });
+        continue;
+      }
+
+      opSensitiveQueryParams = workingSensitiveParams;
+
+      for (const k of Object.keys(opHeaders)) {
+        delete opHeaders[k];
+      }
+      Object.assign(opHeaders, workingHeaders);
+      for (const key of Array.from(queryParams.keys())) {
+        queryParams.delete(key);
+      }
+      for (const [key, val] of workingQuery.entries()) {
+        queryParams.append(key, val);
+      }
     }
 
     if (ep.requestBody) {
@@ -212,7 +462,7 @@ export async function buildOpenApiTestPlan(options: OpenApiPlanOptions): Promise
     }
 
     const qs = queryParams.toString();
-    const fullUrl = `${baseUrl}${resolvedPath}${qs ? `?${qs}` : ''}`;
+    const fullUrl = `${opBaseUrl}${resolvedPath}${qs ? `?${qs}` : ''}`;
 
     selected.push({
       method,
@@ -222,13 +472,19 @@ export async function buildOpenApiTestPlan(options: OpenApiPlanOptions): Promise
       tags: ep.tags,
       headers: opHeaders,
       body: method !== 'GET' ? options.body : undefined,
+      sensitiveQueryParams: opSensitiveQueryParams,
     });
+  }
+
+  if (!fallbackBaseUrl && selected.length === 0) {
+    // Re-throw clear missing server URL error when no server exists anywhere
+    resolveOperationBaseUrl(document, undefined, undefined, options.serverUrl);
   }
 
   return {
     specTitle: inspection.title,
     specVersion: inspection.version,
-    baseUrl,
+    baseUrl: fallbackBaseUrl,
     totalDiscovered: inspection.totalEndpoints,
     selected,
     skipped,

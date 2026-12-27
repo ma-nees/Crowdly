@@ -98,4 +98,119 @@ describe('OpenAPI test planner', () => {
       true,
     );
   });
+
+  it('substitutes server URL variables and resolves bearer, basic, apiKey, and cookie auth', async () => {
+    const specFile = path.join(tempDir, 'auth-and-vars.json');
+    await writeFile(
+      specFile,
+      JSON.stringify({
+        openapi: '3.0.3',
+        info: { title: 'AuthAPI', version: '1.0' },
+        servers: [
+          {
+            url: 'http://{host}:{port}',
+            variables: {
+              host: { default: '127.0.0.1' },
+              port: { default: '5000' },
+            },
+          },
+        ],
+        components: {
+          securitySchemes: {
+            bearerAuth: { type: 'http', scheme: 'bearer' },
+            oauthAuth: { type: 'oauth2', flows: {} },
+            queryKey: { type: 'apiKey', name: 'api_key', in: 'query' },
+          },
+        },
+        paths: {
+          '/bearer': {
+            get: {
+              security: [{ bearerAuth: [] }],
+              parameters: [{ name: 'sid', in: 'cookie', required: true }],
+              responses: { '200': { description: 'OK' } },
+            },
+          },
+          '/oauth': {
+            get: {
+              security: [{ oauthAuth: [] }],
+              responses: { '200': { description: 'OK' } },
+            },
+          },
+          '/apikey': {
+            get: {
+              security: [{ queryKey: [] }],
+              responses: { '200': { description: 'OK' } },
+            },
+          },
+        },
+      }),
+      'utf8',
+    );
+
+    const plan = await buildOpenApiTestPlan({
+      specPath: specFile,
+      params: { sid: 'sess 1' },
+      env: { CROWDLY_BEARER_TOKEN: 'tok-xyz', CROWDLY_API_KEY: 'key-abc' },
+    });
+
+    expect(plan.baseUrl).toBe('http://127.0.0.1:5000');
+    expect(plan.selected).toHaveLength(2);
+    expect(plan.selected[0]?.headers.Authorization).toBe('Bearer tok-xyz');
+    expect(plan.selected[0]?.headers.Cookie).toBe('sid=sess%201');
+    expect(plan.selected[1]?.url).toBe('http://127.0.0.1:5000/apikey?api_key=key-abc');
+    expect(plan.skipped).toHaveLength(1);
+    expect(plan.skipped[0]?.reason).toContain('Unsupported security scheme type "oauth2"');
+  });
+
+  it('enforces root < path < operation < --server precedence and OR/AND security requirements', async () => {
+    const specFile = path.join(tempDir, 'precedence-and-or.json');
+    await writeFile(
+      specFile,
+      JSON.stringify({
+        openapi: '3.0.3',
+        info: { title: 'PrecAPI', version: '1.0' },
+        servers: [{ url: 'http://root.local' }],
+        components: {
+          securitySchemes: {
+            bearerAuth: { type: 'http', scheme: 'bearer' },
+            headerKey: { type: 'apiKey', name: 'X-Api-Key', in: 'header' },
+          },
+        },
+        paths: {
+          '/items': {
+            servers: [{ url: 'http://path.local' }],
+            get: {
+              // Alternative 1: bearerAuth (missing) OR Alternative 2: headerKey (present)
+              security: [{ bearerAuth: [] }, { headerKey: [] }],
+              responses: { '200': { description: 'OK' } },
+            },
+            post: {
+              servers: [{ url: 'http://op.local' }],
+              responses: { '200': { description: 'OK' } },
+            },
+          },
+        },
+      }),
+      'utf8',
+    );
+
+    const plan = await buildOpenApiTestPlan({
+      specPath: specFile,
+      env: { CROWDLY_API_KEY: 'my-key' },
+    });
+
+    expect(plan.selected).toHaveLength(2);
+    expect(plan.selected[0]?.url).toBe('http://path.local/items');
+    expect(plan.selected[0]?.headers['X-Api-Key']).toBe('my-key');
+    expect(plan.selected[0]?.headers.Authorization).toBeUndefined();
+    expect(plan.selected[1]?.url).toBe('http://op.local/items');
+
+    const overridden = await buildOpenApiTestPlan({
+      specPath: specFile,
+      serverUrl: 'http://cli.local',
+      env: { CROWDLY_API_KEY: 'my-key' },
+    });
+    expect(overridden.selected[0]?.url).toBe('http://cli.local/items');
+    expect(overridden.selected[1]?.url).toBe('http://cli.local/items');
+  });
 });

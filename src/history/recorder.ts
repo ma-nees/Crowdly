@@ -6,12 +6,12 @@ import type { HistoryEntry } from './types.js';
 
 export async function recordTestRun(
   result: LoadTestResult,
-  options?: { reportPath?: string; historyPath?: string },
+  options?: { reportPath?: string; historyPath?: string; sensitiveQueryParams?: Iterable<string> },
 ): Promise<HistoryEntry> {
   const entry: HistoryEntry = {
     id: randomUUID().slice(0, 8),
     timestamp: new Date().toISOString(),
-    targetUrl: redactUrl(result.config.url),
+    targetUrl: redactUrl(result.config.url, options?.sensitiveQueryParams),
     method: result.config.method,
     users: result.config.users,
     rate: result.config.rate,

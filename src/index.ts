@@ -23,6 +23,11 @@ export {
 export { computeLatencyStats, computePercentile, type LatencyStats } from './metrics/statistics.js';
 export { isLocalhostTarget, validateTargetSafety, redactHeaders } from './safety/validation.js';
 export { generateReport } from './reports/report-generator.js';
+export {
+  combineOpenApiResults,
+  type CombinedOpenApiResult,
+  type OperationResultSummary,
+} from './reports/combined.js';
 export { buildReportData, generateInsights } from './reports/report-builder.js';
 export { escapeHtml, safeJsonForHtml, redactUrl } from './reports/serializers.js';
 export {
