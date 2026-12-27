@@ -1,6 +1,11 @@
 import { existsSync } from 'node:fs';
 import type { Command } from 'commander';
-import { buildReplayArgs, formatReplayCommand, getReplayReportDir } from '../history/replay.js';
+import {
+  buildReplayArgs,
+  formatReplayCommand,
+  getReplayReportDir,
+  type ReplayShell,
+} from '../history/replay.js';
 import { readHistory } from '../history/storage.js';
 import { isLocalhostTarget } from '../safety/validation.js';
 
@@ -9,6 +14,7 @@ interface ReplayOptions {
   execute?: boolean;
   authorized?: boolean;
   report?: string;
+  shell?: string;
 }
 
 export function registerReplayCommand(program: Command): void {
@@ -24,8 +30,22 @@ export function registerReplayCommand(program: Command): void {
       false,
     )
     .option('--report <dir>', 'Specify a fresh report output directory for the replayed run')
+    .option(
+      '--shell <shell>',
+      'Target shell for command formatting (posix, powershell, cmd)',
+      'posix',
+    )
     .action(async (id: string | undefined, options: ReplayOptions) => {
       try {
+        const rawShell = (options.shell ?? 'posix').toLowerCase();
+        if (rawShell !== 'posix' && rawShell !== 'powershell' && rawShell !== 'cmd') {
+          console.error(
+            `Error: Unsupported shell "${options.shell}". Expected posix, powershell, or cmd.`,
+          );
+          process.exitCode = 1;
+          return;
+        }
+        const shell: ReplayShell = rawShell;
         const history = await readHistory();
         if (history.entries.length === 0) {
           console.error('Error: No test runs found in history.');
@@ -40,8 +60,8 @@ export function registerReplayCommand(program: Command): void {
           return;
         }
 
-        const cmdString = formatReplayCommand(entry, options.report);
-        console.log(`Reconstructed command (POSIX-quoted):\n  ${cmdString}`);
+        const cmdString = formatReplayCommand(entry, options.report, shell);
+        console.log(`Reconstructed command (${shell}):\n  ${cmdString}`);
 
         if (entry.hadSensitiveHeaders) {
           console.log(

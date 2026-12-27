@@ -1,3 +1,5 @@
+import { redactUrl } from '../reports/serializers.js';
+
 const LOCALHOST_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 const SENSITIVE_HEADER_PATTERNS = [
@@ -33,7 +35,7 @@ export function validateTargetSafety(urlString: string, authorized: boolean): vo
   try {
     parsed = new URL(urlString);
   } catch {
-    throw new Error(`Invalid target URL: "${urlString}"`);
+    throw new Error(`Invalid target URL: "${redactUrl(urlString)}"`);
   }
 
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {

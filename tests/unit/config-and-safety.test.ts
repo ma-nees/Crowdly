@@ -55,6 +55,20 @@ describe('Safety validation and redaction', () => {
     expect(() => validateTargetSafety('https://api.example.com', true)).not.toThrow();
   });
 
+  it('redacts credentials in malformed URL validation errors', () => {
+    const malformed = 'not a url https://admin:s3cr3t@api.example.com?token=tok1&api_key=key2';
+    let thrownMessage = '';
+    try {
+      validateTargetSafety(malformed, false);
+    } catch (err) {
+      thrownMessage = err instanceof Error ? err.message : String(err);
+    }
+    expect(thrownMessage).toContain('Invalid target URL');
+    expect(thrownMessage).not.toContain('s3cr3t');
+    expect(thrownMessage).not.toContain('tok1');
+    expect(thrownMessage).not.toContain('key2');
+  });
+
   it('redacts sensitive headers', () => {
     const redacted = redactHeaders({
       Authorization: 'Bearer secret-token',

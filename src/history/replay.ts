@@ -1,6 +1,8 @@
 import path from 'node:path';
 import type { HistoryEntry } from './types.js';
 
+export type ReplayShell = 'posix' | 'powershell' | 'cmd';
+
 export function getReplayReportDir(reportPath: string): string {
   return path.basename(reportPath).toLowerCase() === 'index.html'
     ? path.dirname(reportPath)
@@ -42,9 +44,26 @@ export function buildReplayArgs(entry: HistoryEntry, reportDirOverride?: string)
   return args;
 }
 
-export function formatReplayCommand(entry: HistoryEntry, reportDirOverride?: string): string {
-  const args = buildReplayArgs(entry, reportDirOverride).map((arg) =>
-    /[\s"'$&\\|;<>()]/.test(arg) ? `'${arg.replace(/'/g, "'\\''")}'` : arg,
-  );
+export function quoteShellArg(arg: string, shell: ReplayShell): string {
+  if (shell === 'posix') {
+    return /[\s"'$&\\|;<>()!%]/.test(arg) ? `'${arg.replace(/'/g, "'\\''")}'` : arg;
+  }
+  if (shell === 'powershell') {
+    return /[\s"'$&\\|;<>()!%`]/.test(arg) ? `'${arg.replace(/'/g, "''")}'` : arg;
+  }
+  // Windows CMD
+  if (/[\s"'$&\\|;<>()!%^]/.test(arg)) {
+    const escaped = arg.replace(/"/g, '""').replace(/%/g, '%%');
+    return `"${escaped}"`;
+  }
+  return arg;
+}
+
+export function formatReplayCommand(
+  entry: HistoryEntry,
+  reportDirOverride?: string,
+  shell: ReplayShell = 'posix',
+): string {
+  const args = buildReplayArgs(entry, reportDirOverride).map((arg) => quoteShellArg(arg, shell));
   return `crowdly ${args.join(' ')}`;
 }

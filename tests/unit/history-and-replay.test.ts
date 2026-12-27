@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { formatReplayCommand } from '../../src/history/replay.js';
+import { formatReplayCommand, quoteShellArg } from '../../src/history/replay.js';
 import { appendHistoryEntry, readHistory } from '../../src/history/storage.js';
 import { MAX_HISTORY_ENTRIES, type HistoryEntry } from '../../src/history/types.js';
 
@@ -99,5 +99,23 @@ describe('History storage & replay', () => {
     );
     expect(cmd).toContain("'http://localhost:3000/api?a=1&b=$HOME'");
     expect(cmd).toContain("'C:\\my reports\\run & 1'");
+  });
+
+  it('quotes difficult arguments for posix, powershell, and cmd shells', () => {
+    const tricky = 'C:\\my reports\\it\'s 100% $PATH & "test"!';
+    expect(quoteShellArg(tricky, 'posix')).toBe(`'C:\\my reports\\it'\\''s 100% $PATH & "test"!'`);
+    expect(quoteShellArg(tricky, 'powershell')).toBe(
+      `'C:\\my reports\\it''s 100% $PATH & "test"!'`,
+    );
+    expect(quoteShellArg(tricky, 'cmd')).toBe(`"C:\\my reports\\it's 100%% $PATH & ""test""!"`);
+  });
+
+  it('quotes difficult arguments for posix, powershell, and cmd shells', () => {
+    const tricky = 'C:\\my reports\\it\'s 100% $PATH & "test"!';
+    expect(quoteShellArg(tricky, 'posix')).toBe(`'C:\\my reports\\it'\\''s 100% $PATH & "test"!'`);
+    expect(quoteShellArg(tricky, 'powershell')).toBe(
+      `'C:\\my reports\\it''s 100% $PATH & "test"!'`,
+    );
+    expect(quoteShellArg(tricky, 'cmd')).toBe(`"C:\\my reports\\it's 100%% $PATH & ""test""!"`);
   });
 });
