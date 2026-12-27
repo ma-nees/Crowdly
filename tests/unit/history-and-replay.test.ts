@@ -1,0 +1,76 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { formatReplayCommand } from '../../src/history/replay.js';
+import { appendHistoryEntry, readHistory } from '../../src/history/storage.js';
+import { MAX_HISTORY_ENTRIES, type HistoryEntry } from '../../src/history/types.js';
+
+function makeEntry(id: string, overrides?: Partial<HistoryEntry>): HistoryEntry {
+  return {
+    id,
+    timestamp: '2026-12-27T00:00:00.000Z',
+    targetUrl: 'http://localhost:3000/api',
+    method: 'GET',
+    users: 10,
+    rate: 10,
+    concurrency: 10,
+    durationMs: 5_000,
+    rampUpMs: 0,
+    maxRequests: 100,
+    timeoutMs: 10_000,
+    authorized: false,
+    totalRequests: 50,
+    successfulRequests: 50,
+    failedRequests: 0,
+    elapsedMs: 5_000,
+    terminationReason: 'duration_reached',
+    hadSensitiveHeaders: false,
+    ...overrides,
+  };
+}
+
+describe('History storage & replay', () => {
+  let tempDir: string;
+
+  beforeAll(async () => {
+    tempDir = await mkdtemp(path.join(tmpdir(), 'crowdly-hist-unit-'));
+  });
+
+  afterAll(async () => {
+    await rm(tempDir, { recursive: true, force: true });
+  });
+
+  it('recovers gracefully from missing or corrupted history files', async () => {
+    const missingPath = path.join(tempDir, 'missing.json');
+    expect((await readHistory(missingPath)).entries).toEqual([]);
+
+    const corruptPath = path.join(tempDir, 'corrupt.json');
+    await writeFile(corruptPath, '{not-valid-json', 'utf8');
+    expect((await readHistory(corruptPath)).entries).toEqual([]);
+  });
+
+  it('bounds history size to MAX_HISTORY_ENTRIES', async () => {
+    const histPath = path.join(tempDir, 'bounded.json');
+    for (let i = 0; i < MAX_HISTORY_ENTRIES + 5; i += 1) {
+      await appendHistoryEntry(makeEntry(`id-${i}`), histPath);
+    }
+    const loaded = await readHistory(histPath);
+    expect(loaded.entries).toHaveLength(MAX_HISTORY_ENTRIES);
+    expect(loaded.entries[0]?.id).toBe(`id-${MAX_HISTORY_ENTRIES + 4}`);
+  });
+
+  it('reconstructs safe replay command without credentials', () => {
+    const cmd = formatReplayCommand(
+      makeEntry('abc12345', {
+        authorized: true,
+        hadSensitiveHeaders: true,
+      }),
+    );
+    expect(cmd).toContain('crowdly test http://localhost:3000/api');
+    expect(cmd).toContain('--authorized');
+    expect(cmd).not.toContain('Authorization');
+    expect(cmd).not.toContain('--header');
+    expect(cmd).not.toContain('--body');
+  });
+});

@@ -1,12 +1,15 @@
 import type { Command } from 'commander';
 import { DEFAULT_CONFIG } from '../config/defaults.js';
+import { loadConfigFile } from '../config/loader.js';
 import { HttpMethodSchema, parseDurationMs } from '../config/schema.js';
 import { LiveDashboard } from '../dashboard/dashboard.js';
 import { LoadTestEngine, type LoadTestResult } from '../engine/engine.js';
+import { recordTestRun } from '../history/recorder.js';
 import { generateReport } from '../reports/report-generator.js';
 import { redactHeaders } from '../safety/validation.js';
 
 interface TestCommandOptions {
+  config?: string;
   users?: string;
   rate?: string;
   concurrency?: string;
@@ -66,7 +69,8 @@ export function registerTestCommand(program: Command): void {
   program
     .command('test')
     .description('Run an HTTP load test against a target URL')
-    .argument('<url>', 'Target HTTP or HTTPS URL')
+    .argument('[url]', 'Target HTTP or HTTPS URL (optional when --config is provided)')
+    .option('--config <path>', 'Path to crowdly.config.json')
     .option(
       '-u, --users <number>',
       'Ramped concurrency ceiling (virtual user slots; not persistent sessions)',
@@ -99,13 +103,29 @@ export function registerTestCommand(program: Command): void {
       '--report [dir]',
       'Generate an offline HTML and JSON report (optional output directory)',
     )
-    .action(async (url: string, options: TestCommandOptions) => {
+    .action(async (urlArg: string | undefined, options: TestCommandOptions, cmd: Command) => {
       try {
-        const headers = parseHeaders(options.header);
-        const method = HttpMethodSchema.parse((options.method ?? 'GET').toUpperCase());
+        const isCli = (name: string) => cmd.getOptionValueSource(name) === 'cli';
+        const loaded = options.config ? await loadConfigFile(options.config) : undefined;
+        const cfg = loaded?.config;
 
-        let parsedBody: unknown = undefined;
-        if (options.body !== undefined) {
+        const url = urlArg ?? cfg?.target.url;
+        if (!url) {
+          throw new Error('Target URL is required (provide <url> or --config <path>).');
+        }
+
+        const cliHeaders = parseHeaders(options.header);
+        const headers = { ...(cfg?.target.headers ?? {}), ...cliHeaders };
+        const rawMethod = isCli('method')
+          ? (options.method ?? 'GET')
+          : (cfg?.target.method ?? options.method ?? 'GET');
+        const method = HttpMethodSchema.parse(rawMethod.toUpperCase());
+
+        let parsedBody: unknown = cfg?.target.body ?? undefined;
+        if (parsedBody === null) {
+          parsedBody = undefined;
+        }
+        if (isCli('body') && options.body !== undefined) {
           try {
             parsedBody = JSON.parse(options.body);
           } catch {
@@ -113,19 +133,48 @@ export function registerTestCommand(program: Command): void {
           }
         }
 
+        const users = isCli('users')
+          ? Number(options.users)
+          : (cfg?.load.users ?? Number(options.users ?? DEFAULT_CONFIG.users));
+        const rate = isCli('rate')
+          ? Number(options.rate)
+          : (cfg?.load.rps ?? Number(options.rate ?? DEFAULT_CONFIG.rate));
+        const concurrency = isCli('concurrency')
+          ? Number(options.concurrency)
+          : (cfg?.load.concurrency ?? Number(options.concurrency ?? DEFAULT_CONFIG.concurrency));
+        const durationMs = parseDurationMs(
+          isCli('duration')
+            ? (options.duration ?? '10s')
+            : (cfg?.load.duration ?? options.duration ?? '10s'),
+        );
+        const rampUpMs = parseDurationMs(
+          isCli('rampUp') ? (options.rampUp ?? '0s') : (cfg?.load.rampUp ?? options.rampUp ?? '0s'),
+        );
+        const maxRequests = isCli('maxRequests')
+          ? Number(options.maxRequests)
+          : (cfg?.limits.maxRequests ?? Number(options.maxRequests ?? DEFAULT_CONFIG.maxRequests));
+        const timeoutMs = parseDurationMs(
+          isCli('timeout')
+            ? (options.timeout ?? '10s')
+            : (cfg?.limits.timeout ?? options.timeout ?? '10s'),
+        );
+        const authorized = isCli('authorized')
+          ? Boolean(options.authorized)
+          : Boolean(cfg?.target.authorized ?? options.authorized);
+
         const engine = new LoadTestEngine({
           url,
           method,
           headers,
           body: parsedBody,
-          users: Number(options.users ?? DEFAULT_CONFIG.users),
-          rate: Number(options.rate ?? DEFAULT_CONFIG.rate),
-          concurrency: Number(options.concurrency ?? DEFAULT_CONFIG.concurrency),
-          durationMs: parseDurationMs(options.duration ?? '10s'),
-          rampUpMs: parseDurationMs(options.rampUp ?? '0s'),
-          maxRequests: Number(options.maxRequests ?? DEFAULT_CONFIG.maxRequests),
-          timeoutMs: parseDurationMs(options.timeout ?? '10s'),
-          authorized: Boolean(options.authorized),
+          users,
+          rate,
+          concurrency,
+          durationMs,
+          rampUpMs,
+          maxRequests,
+          timeoutMs,
+          authorized,
         });
 
         const dashboard = new LiveDashboard({
@@ -166,10 +215,21 @@ export function registerTestCommand(program: Command): void {
         }
         const endedAt = new Date();
 
-        if (options.report !== undefined && options.report !== false) {
-          const outputDir = typeof options.report === 'string' ? options.report : undefined;
+        let reportPath: string | undefined;
+        const reportEnabled = isCli('report')
+          ? options.report !== undefined && options.report !== false
+          : Boolean(cfg?.report.enabled);
+
+        if (reportEnabled) {
+          const outputDir =
+            typeof options.report === 'string'
+              ? options.report
+              : !isCli('report')
+                ? cfg?.report.output
+                : undefined;
           try {
             const paths = await generateReport(result, { outputDir, startedAt, endedAt });
+            reportPath = paths.indexHtmlPath;
             console.log(`\nReport generated: ${paths.indexHtmlPath}`);
           } catch (reportError) {
             const msg = reportError instanceof Error ? reportError.message : String(reportError);
@@ -177,6 +237,8 @@ export function registerTestCommand(program: Command): void {
             process.exitCode = 1;
           }
         }
+
+        await recordTestRun(result, { reportPath }).catch(() => {});
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         console.error(`Error: ${message}`);

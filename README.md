@@ -27,9 +27,30 @@ npm run build
 ```bash
 node dist/cli/index.js --help
 node dist/cli/index.js --version
+node dist/cli/index.js init
+node dist/cli/index.js config validate crowdly.config.json
+node dist/cli/index.js config show crowdly.config.json
+node dist/cli/index.js test --config crowdly.config.json
 node dist/cli/index.js test http://localhost:3000 --users 20 --rate 10 --duration 10s
 node dist/cli/index.js test http://localhost:3000 --report ./crowdly-reports/my-run
+node dist/cli/index.js history --limit 10
+node dist/cli/index.js replay --dry-run
 ```
+
+## Reusable Configuration (`crowdly.config.json`)
+
+Run `crowdly init` to create a default `crowdly.config.json` (use `--force` to overwrite).
+
+- **Precedence:** Explicit CLI flags always override values loaded from `--config`.
+- **Relative paths:** `report.output` is resolved relative to the configuration file's directory.
+- **Validation & inspection:** Use `crowdly config validate` to check schema validity and `crowdly config show` to inspect the configuration with sensitive headers, URL credentials, and bodies redacted.
+
+## Test History & Replay
+
+Crowdly stores non-sensitive run metadata in `~/.crowdly/history.json` (capped at 50 entries; overrideable via `CROWDLY_HISTORY_PATH`).
+
+- `crowdly history` lists recent runs with timestamp, target, request count, success rate, duration, and report path.
+- `crowdly replay [id] --dry-run` reconstructs a safe `crowdly test` command without storing or restoring credentials, headers, or request bodies. Pass `--execute` to run it.
 
 ## HTML & JSON Reports
 

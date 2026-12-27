@@ -1,5 +1,9 @@
 import { Command } from 'commander';
 import { createRequire } from 'node:module';
+import { registerConfigCommand } from '../commands/config.js';
+import { registerHistoryCommand } from '../commands/history.js';
+import { registerInitCommand } from '../commands/init.js';
+import { registerReplayCommand } from '../commands/replay.js';
 import { registerTestCommand } from '../commands/test.js';
 
 const require = createRequire(import.meta.url);
@@ -16,7 +20,11 @@ export function createProgram(): Command {
     .description(pkg.description)
     .version(pkg.version, '-v, --version', 'Display the current version of Crowdly');
 
+  registerInitCommand(program);
   registerTestCommand(program);
+  registerConfigCommand(program);
+  registerHistoryCommand(program);
+  registerReplayCommand(program);
 
   return program;
 }
