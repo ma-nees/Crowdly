@@ -1,3 +1,53 @@
+export function stripAnsi(text: string): string {
+  let result = '';
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === '\x1b' && text[i + 1] === '[') {
+      const end = text.indexOf('m', i + 2);
+      if (end !== -1) {
+        i = end + 1;
+        continue;
+      }
+    }
+    result += text[i] ?? '';
+    i += 1;
+  }
+  return result;
+}
+
+export function truncateAnsi(text: string, maxLength: number): string {
+  if (maxLength <= 0) {
+    return '';
+  }
+  if (stripAnsi(text).length <= maxLength) {
+    return text;
+  }
+
+  const limit = maxLength <= 3 ? maxLength : maxLength - 3;
+  let visible = 0;
+  let result = '';
+  let hasAnsi = false;
+  let i = 0;
+
+  while (i < text.length && visible < limit) {
+    if (text[i] === '\x1b' && text[i + 1] === '[') {
+      const end = text.indexOf('m', i + 2);
+      if (end !== -1) {
+        result += text.slice(i, end + 1);
+        hasAnsi = true;
+        i = end + 1;
+        continue;
+      }
+    }
+    result += text[i] ?? '';
+    visible += 1;
+    i += 1;
+  }
+
+  const suffix = maxLength <= 3 ? '' : '...';
+  return hasAnsi ? `${result}${suffix}\x1b[0m` : `${result}${suffix}`;
+}
+
 export function truncateText(text: string, maxLength: number): string {
   if (maxLength <= 0) {
     return '';

@@ -8,6 +8,7 @@ import {
   formatPercent,
   formatProgressBar,
   formatRps,
+  stripAnsi,
 } from '../../src/dashboard/formatters.js';
 import { renderDashboard } from '../../src/dashboard/renderer.js';
 import type { TerminalStream } from '../../src/dashboard/types.js';
@@ -97,6 +98,48 @@ describe('Dashboard renderer', () => {
 
       for (const line of output.split('\n')) {
         expect(line.length).toBeLessThanOrEqual(cols);
+      }
+    }
+  });
+
+  it('fits 40, 60, and 80 column terminals with large metric values and ANSI colors', () => {
+    const largeSnapshot = createProgressSnapshot({
+      targetRps: 123_456.7,
+      achievedRps: 98_765.4,
+      activeUsers: 5_000,
+      inFlightRequests: 1_000,
+      metrics: {
+        totalRequests: 999_999_999,
+        successfulRequests: 999_000_000,
+        failedRequests: 999_999,
+        elapsedMs: 3_600_000,
+        requestsPerSecond: 98_765.4,
+        latency: {
+          minMs: 1_234,
+          maxMs: 99_999,
+          avgMs: 12_345,
+          p50Ms: 10_000,
+          p90Ms: 50_000,
+          p95Ms: 75_000,
+          p99Ms: 95_000,
+        },
+        statusDistribution: { 200: 999_000_000, 500: 999_999 },
+        errorCategories: { http_5xx: 999_999 },
+      },
+    });
+
+    for (const cols of [40, 60, 80]) {
+      for (const useColor of [false, true]) {
+        const output = renderDashboard(largeSnapshot, {
+          targetUrl: 'https://api.example.com/v1/orders/checkout',
+          method: 'POST',
+          columns: cols,
+          useColor,
+        });
+
+        for (const line of output.split('\n')) {
+          expect(stripAnsi(line).length).toBeLessThanOrEqual(cols);
+        }
       }
     }
   });
