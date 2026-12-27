@@ -7,6 +7,16 @@ import type {
   OpenApiParameter,
   OpenApiRequestBody,
 } from './types.js';
+import {
+  assertNoDuplicateParameters,
+  isPlainObject,
+  validateOperationFields,
+  validateParameterObject,
+  validatePathKey,
+  validateRequestBodyObject,
+  validateResponseObject,
+  validateResponsesMap,
+} from './validator.js';
 
 const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']);
 
@@ -16,8 +26,8 @@ function extractSecurityNames(securityValue: unknown): string[] {
   }
   const names: string[] = [];
   for (const requirement of securityValue) {
-    if (requirement !== null && typeof requirement === 'object') {
-      for (const key of Object.keys(requirement as Record<string, unknown>)) {
+    if (isPlainObject(requirement)) {
+      for (const key of Object.keys(requirement)) {
         if (!names.includes(key)) {
           names.push(key);
         }
@@ -27,27 +37,12 @@ function extractSecurityNames(securityValue: unknown): string[] {
   return names;
 }
 
-function normalizeParameter(raw: unknown): OpenApiParameter | null {
-  if (raw === null || typeof raw !== 'object') {
-    return null;
-  }
-  const obj = raw as Record<string, unknown>;
-  if ('__circularRef' in obj) {
-    return null;
-  }
-  const name = obj.name;
-  const location = obj.in;
-  if (
-    typeof name !== 'string' ||
-    (location !== 'path' && location !== 'query' && location !== 'header' && location !== 'cookie')
-  ) {
-    return null;
-  }
+function toParameter(validated: Record<string, unknown>): OpenApiParameter {
   return {
-    name,
-    in: location,
-    required: location === 'path' ? true : Boolean(obj.required),
-    description: typeof obj.description === 'string' ? obj.description : undefined,
+    name: validated.name as string,
+    in: validated.in as OpenApiParameter['in'],
+    required: validated.in === 'path' ? true : Boolean(validated.required),
+    description: typeof validated.description === 'string' ? validated.description : undefined,
   };
 }
 
@@ -66,27 +61,27 @@ function mergeParameters(
 }
 
 /**
- * Loads, validates, and inspects a local OpenAPI 3.0.x / 3.1.x specification.
+ * Loads, structurally validates, and inspects a local OpenAPI 3.0.x / 3.1.x specification.
  */
 export async function inspectOpenApiSpec(specPath: string): Promise<OpenApiInspectionResult> {
   const { filePath, baseDir, document } = await loadOpenApiSpec(specPath);
   const resolver = new LocalRefResolver(document, baseDir, filePath);
 
   const info = document.info as Record<string, unknown>;
-  const title = typeof info.title === 'string' ? info.title : 'Untitled API';
-  const version = typeof info.version === 'string' ? info.version : 'unknown';
+  const title = info.title as string;
+  const version = info.version as string;
   const openApiVersion = String(document.openapi);
 
   const warnings: string[] = [];
   const unsupportedFeatures: string[] = [];
 
-  if (document.webhooks && typeof document.webhooks === 'object') {
+  if (document.webhooks && isPlainObject(document.webhooks)) {
     unsupportedFeatures.push('webhooks (OpenAPI 3.1 webhooks are detected but not extracted)');
   }
 
   const rootSecurity = extractSecurityNames(document.security);
   const pathsObj = document.paths;
-  if (pathsObj === null || typeof pathsObj !== 'object' || Array.isArray(pathsObj)) {
+  if (pathsObj === undefined) {
     warnings.push('Specification has no "paths" object.');
     return {
       title,
@@ -104,87 +99,95 @@ export async function inspectOpenApiSpec(specPath: string): Promise<OpenApiInspe
   const methodBreakdown: Partial<Record<OpenApiHttpMethod, number>> = {};
 
   for (const [apiPath, rawPathItem] of Object.entries(pathsObj as Record<string, unknown>)) {
+    validatePathKey(apiPath, filePath);
+
     const pathItemResolved = await resolver.resolve(rawPathItem);
-    if (
-      pathItemResolved === null ||
-      typeof pathItemResolved !== 'object' ||
-      Array.isArray(pathItemResolved)
-    ) {
-      continue;
+    if (!isPlainObject(pathItemResolved)) {
+      throw new Error(
+        `OpenAPI validation error in "${filePath}" at #/paths/${apiPath}: Path item must be an object.`,
+      );
     }
 
-    const pathItem = pathItemResolved as Record<string, unknown>;
-    if ('__circularRef' in pathItem) {
+    if ('__circularRef' in pathItemResolved) {
       warnings.push(`Circular $ref detected at path "${apiPath}".`);
       continue;
     }
 
     const sharedParams: OpenApiParameter[] = [];
-    if (Array.isArray(pathItem.parameters)) {
-      for (const rawParam of pathItem.parameters) {
-        const resolvedParam = await resolver.resolve(rawParam);
-        const param = normalizeParameter(resolvedParam);
-        if (param) {
-          sharedParams.push(param);
-        } else if (
-          resolvedParam !== null &&
-          typeof resolvedParam === 'object' &&
-          '__circularRef' in resolvedParam
-        ) {
-          warnings.push(`Circular $ref detected in shared parameters for path "${apiPath}".`);
-        }
+    if (pathItemResolved.parameters !== undefined) {
+      if (!Array.isArray(pathItemResolved.parameters)) {
+        throw new Error(
+          `OpenAPI validation error in "${filePath}" at #/paths/${apiPath}/parameters: Must be an array.`,
+        );
       }
+      for (let i = 0; i < pathItemResolved.parameters.length; i += 1) {
+        const resolvedParam = await resolver.resolve(pathItemResolved.parameters[i]);
+        if (isPlainObject(resolvedParam) && '__circularRef' in resolvedParam) {
+          warnings.push(`Circular $ref detected in shared parameters for path "${apiPath}".`);
+          continue;
+        }
+        const validated = validateParameterObject(
+          resolvedParam,
+          filePath,
+          `#/paths/${apiPath}/parameters/${i}`,
+        );
+        sharedParams.push(toParameter(validated));
+      }
+      assertNoDuplicateParameters(sharedParams, filePath, `#/paths/${apiPath}/parameters`);
     }
 
-    for (const [key, rawOperation] of Object.entries(pathItem)) {
+    for (const [key, rawOperation] of Object.entries(pathItemResolved)) {
       const lowerMethod = key.toLowerCase();
       if (!HTTP_METHODS.has(lowerMethod)) {
         continue;
       }
 
       const method = lowerMethod.toUpperCase() as OpenApiHttpMethod;
+      const opPointer = `#/paths/${apiPath}/${lowerMethod}`;
       const opResolved = await resolver.resolve(rawOperation);
-      if (opResolved === null || typeof opResolved !== 'object' || Array.isArray(opResolved)) {
-        continue;
+
+      if (!isPlainObject(opResolved)) {
+        throw new Error(
+          `OpenAPI validation error in "${filePath}" at ${opPointer}: Operation must be an object.`,
+        );
       }
-      const op = opResolved as Record<string, unknown>;
-      if ('__circularRef' in op) {
+      if ('__circularRef' in opResolved) {
         warnings.push(`Circular $ref detected at ${method} ${apiPath}.`);
         continue;
       }
 
+      validateOperationFields(opResolved, filePath, opPointer);
+
       const opParams: OpenApiParameter[] = [];
-      if (Array.isArray(op.parameters)) {
-        for (const rawParam of op.parameters) {
-          const resolvedParam = await resolver.resolve(rawParam);
-          const param = normalizeParameter(resolvedParam);
-          if (param) {
-            opParams.push(param);
-          } else if (
-            resolvedParam !== null &&
-            typeof resolvedParam === 'object' &&
-            '__circularRef' in resolvedParam
-          ) {
+      if (Array.isArray(opResolved.parameters)) {
+        for (let i = 0; i < opResolved.parameters.length; i += 1) {
+          const resolvedParam = await resolver.resolve(opResolved.parameters[i]);
+          if (isPlainObject(resolvedParam) && '__circularRef' in resolvedParam) {
             warnings.push(`Circular $ref detected in parameters for ${method} ${apiPath}.`);
+            continue;
           }
+          const validated = validateParameterObject(
+            resolvedParam,
+            filePath,
+            `${opPointer}/parameters/${i}`,
+          );
+          opParams.push(toParameter(validated));
         }
+        assertNoDuplicateParameters(opParams, filePath, `${opPointer}/parameters`);
       }
 
       let requestBody: OpenApiRequestBody | undefined;
-      if (op.requestBody !== undefined) {
-        const resolvedBody = await resolver.resolve(op.requestBody);
-        if (
-          resolvedBody !== null &&
-          typeof resolvedBody === 'object' &&
-          !('__circularRef' in resolvedBody)
-        ) {
-          const bodyObj = resolvedBody as Record<string, unknown>;
-          const contentTypes =
-            bodyObj.content !== null &&
-            typeof bodyObj.content === 'object' &&
-            !Array.isArray(bodyObj.content)
-              ? Object.keys(bodyObj.content as Record<string, unknown>)
-              : [];
+      if (opResolved.requestBody !== undefined) {
+        const resolvedBody = await resolver.resolve(opResolved.requestBody);
+        if (isPlainObject(resolvedBody) && '__circularRef' in resolvedBody) {
+          warnings.push(`Circular $ref detected in requestBody for ${method} ${apiPath}.`);
+        } else {
+          const bodyObj = validateRequestBodyObject(
+            resolvedBody,
+            filePath,
+            `${opPointer}/requestBody`,
+          );
+          const contentTypes = Object.keys(bodyObj.content as Record<string, unknown>);
           requestBody = {
             required: Boolean(bodyObj.required),
             contentTypes,
@@ -193,20 +196,38 @@ export async function inspectOpenApiSpec(specPath: string): Promise<OpenApiInspe
         }
       }
 
-      const responses =
-        op.responses !== null && typeof op.responses === 'object' && !Array.isArray(op.responses)
-          ? Object.keys(op.responses as Record<string, unknown>)
-          : [];
+      const responses: string[] = [];
+      if (opResolved.responses !== undefined) {
+        const responsesMap = validateResponsesMap(
+          opResolved.responses,
+          filePath,
+          `${opPointer}/responses`,
+        );
+        for (const [statusCode, rawResp] of Object.entries(responsesMap)) {
+          const resolvedResp = await resolver.resolve(rawResp);
+          if (isPlainObject(resolvedResp) && '__circularRef' in resolvedResp) {
+            warnings.push(
+              `Circular $ref detected in response "${statusCode}" for ${method} ${apiPath}.`,
+            );
+            continue;
+          }
+          validateResponseObject(resolvedResp, filePath, `${opPointer}/responses/${statusCode}`);
+          responses.push(statusCode);
+        }
+      }
 
-      const summary = typeof op.summary === 'string' ? op.summary : undefined;
-      const description = typeof op.description === 'string' ? op.description : undefined;
-      const operationId = typeof op.operationId === 'string' ? op.operationId : undefined;
-      const tags = Array.isArray(op.tags)
-        ? op.tags.filter((t): t is string => typeof t === 'string')
-        : [];
+      const summary = typeof opResolved.summary === 'string' ? opResolved.summary : undefined;
+      const description =
+        typeof opResolved.description === 'string' ? opResolved.description : undefined;
+      const operationId =
+        typeof opResolved.operationId === 'string' ? opResolved.operationId : undefined;
+      const tags = Array.isArray(opResolved.tags) ? (opResolved.tags as string[]) : [];
 
       // Per OpenAPI spec, an explicit empty array `security: []` clears inherited root security
-      const security = op.security !== undefined ? extractSecurityNames(op.security) : rootSecurity;
+      const security =
+        opResolved.security !== undefined
+          ? extractSecurityNames(opResolved.security)
+          : rootSecurity;
 
       if (!summary) {
         warnings.push(`${method} ${apiPath} is missing a summary.`);

@@ -247,4 +247,92 @@ describe('OpenAPI inspector unit tests', () => {
       await rm(specDir, { recursive: true, force: true });
     }
   });
+
+  it('rejects malformed root fields, path keys, operations, parameters, request bodies, and responses', async () => {
+    const cases: Array<{ name: string; spec: Record<string, unknown>; expected: RegExp }> = [
+      {
+        name: 'bad-servers',
+        spec: { openapi: '3.0.3', info: { title: 'A', version: '1' }, servers: 'not-array' },
+        expected: /"servers" must be an array/,
+      },
+      {
+        name: 'bad-path-key',
+        spec: { openapi: '3.0.3', info: { title: 'A', version: '1' }, paths: { users: {} } },
+        expected: /must start with "\/"/,
+      },
+      {
+        name: 'bad-operation',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: { '/users': { get: 'not-an-object' } },
+        },
+        expected: /Operation must be an object/,
+      },
+      {
+        name: 'path-param-not-required',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: {
+            '/users/{id}': {
+              get: { parameters: [{ name: 'id', in: 'path', required: false }] },
+            },
+          },
+        },
+        expected: /must have "required: true"/,
+      },
+      {
+        name: 'duplicate-param',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: {
+            '/users': {
+              get: {
+                parameters: [
+                  { name: 'limit', in: 'query' },
+                  { name: 'limit', in: 'query' },
+                ],
+              },
+            },
+          },
+        },
+        expected: /Duplicate parameter/,
+      },
+      {
+        name: 'bad-request-body',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: { '/users': { post: { requestBody: { required: true } } } },
+        },
+        expected: /"content" object map/,
+      },
+      {
+        name: 'bad-status-code',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: { '/users': { get: { responses: { '999': { description: 'Nope' } } } } },
+        },
+        expected: /Invalid response status code/,
+      },
+      {
+        name: 'missing-response-desc',
+        spec: {
+          openapi: '3.0.3',
+          info: { title: 'A', version: '1' },
+          paths: { '/users': { get: { responses: { '200': {} } } } },
+        },
+        expected: /string "description"/,
+      },
+    ];
+
+    for (const c of cases) {
+      const p = path.join(tempDir, `invalid-${c.name}.json`);
+      await writeFile(p, JSON.stringify(c.spec), 'utf8');
+      await expect(inspectOpenApiSpec(p)).rejects.toThrow(c.expected);
+    }
+  });
 });

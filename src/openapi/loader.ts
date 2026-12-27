@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { isRemoteRef } from './ref-resolver.js';
+import { validateRootStructure } from './validator.js';
 
 export interface LoadedOpenApiSpec {
   filePath: string;
@@ -93,6 +94,8 @@ export async function loadOpenApiSpec(specPath: string): Promise<LoadedOpenApiSp
   ) {
     throw new Error('OpenAPI specification "paths" must be an object when provided.');
   }
+
+  validateRootStructure(doc, resolvedPath);
 
   return { filePath: resolvedPath, baseDir, document: doc };
 }
