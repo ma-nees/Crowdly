@@ -251,4 +251,106 @@ describe('HTML Report Generator integration', () => {
 
     expect(await readFile(path.join(outDir, 'index.html'), 'utf8')).toBe(originalHtml);
   });
+
+  it('waits for all pending writes to settle before cleaning up temp directory', async () => {
+    const outDir = path.join(tempRoot, 'pending-writes');
+    const result = await new LoadTestEngine({
+      url: baseUrl,
+      users: 1,
+      rate: 10,
+      concurrency: 1,
+      durationMs: 500,
+      maxRequests: 1,
+    }).run();
+
+    let pendingSettled = false;
+    let writeCount = 0;
+
+    await expect(
+      generateReport(result, {
+        outputDir: outDir,
+        fsHooks: {
+          writeFile: async () => {
+            writeCount += 1;
+            if (writeCount === 1) {
+              throw new Error('First write failed');
+            }
+            if (writeCount === 2) {
+              await new Promise<void>((resolve) => {
+                setTimeout(() => {
+                  pendingSettled = true;
+                  resolve();
+                }, 20);
+              });
+            }
+          },
+        },
+      }),
+    ).rejects.toThrow('First write failed');
+
+    expect(writeCount).toBe(4);
+    expect(pendingSettled).toBe(true);
+  });
+
+  it('preserves backup and includes both errors and backup path when restore fails', async () => {
+    const outDir = path.join(tempRoot, 'restore-fails');
+    const result = await new LoadTestEngine({
+      url: baseUrl,
+      users: 1,
+      rate: 10,
+      concurrency: 1,
+      durationMs: 500,
+      maxRequests: 1,
+    }).run();
+
+    await generateReport(result, { outputDir: outDir });
+    const originalHtml = await readFile(path.join(outDir, 'index.html'), 'utf8');
+
+    let renameCalls = 0;
+    let capturedBackupPath = '';
+
+    await expect(
+      generateReport(result, {
+        outputDir: outDir,
+        overwrite: true,
+        fsHooks: {
+          rename: async (src, dest) => {
+            renameCalls += 1;
+            if (renameCalls === 1) {
+              capturedBackupPath = String(dest);
+              const { rename } = await import('node:fs/promises');
+              return rename(src, dest);
+            }
+            if (renameCalls === 2) {
+              throw new Error('Simulated replace failure');
+            }
+            throw new Error('Simulated restore failure');
+          },
+        },
+      }),
+    ).rejects.toThrow(/Simulated replace failure.*Simulated restore failure/);
+
+    expect(existsSync(capturedBackupPath)).toBe(true);
+    expect(await readFile(path.join(capturedBackupPath, 'index.html'), 'utf8')).toBe(originalHtml);
+  });
+
+  it('succeeds on overwrite: true and replaces all 4 files', async () => {
+    const outDir = path.join(tempRoot, 'overwrite-ok');
+    const result = await new LoadTestEngine({
+      url: baseUrl,
+      users: 1,
+      rate: 10,
+      concurrency: 1,
+      durationMs: 500,
+      maxRequests: 1,
+    }).run();
+
+    await generateReport(result, { outputDir: outDir });
+    const paths = await generateReport(result, { outputDir: outDir, overwrite: true });
+
+    expect(existsSync(paths.indexHtmlPath)).toBe(true);
+    expect(existsSync(paths.reportJsonPath)).toBe(true);
+    expect(existsSync(paths.failuresJsonPath)).toBe(true);
+    expect(existsSync(paths.timelineJsonPath)).toBe(true);
+  });
 });

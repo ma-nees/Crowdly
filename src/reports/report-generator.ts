@@ -71,7 +71,7 @@ export async function generateReport(
   const html = renderHtmlReport(report, failures, timeline);
 
   try {
-    await Promise.all([
+    const writeResults = await Promise.allSettled([
       writeFn(tempIndex, html, 'utf8'),
       writeFn(tempReport, JSON.stringify(report, null, 2), 'utf8'),
       writeFn(
@@ -104,6 +104,15 @@ export async function generateReport(
       ),
     ]);
 
+    const firstFailure = writeResults.find(
+      (r): r is PromiseRejectedResult => r.status === 'rejected',
+    );
+    if (firstFailure) {
+      throw firstFailure.reason instanceof Error
+        ? firstFailure.reason
+        : new Error(String(firstFailure.reason));
+    }
+
     // Validate all 4 files were written before committing
     for (const file of [tempIndex, tempReport, tempFailures, tempTimeline]) {
       const s = await stat(file);
@@ -118,7 +127,17 @@ export async function generateReport(
       try {
         await renameFn(tempDir, targetDir);
       } catch (replaceErr) {
-        await renameFn(backupDir, targetDir).catch(() => {});
+        try {
+          await renameFn(backupDir, targetDir);
+        } catch (restoreErr) {
+          const replaceMsg = replaceErr instanceof Error ? replaceErr.message : String(replaceErr);
+          const restoreMsg = restoreErr instanceof Error ? restoreErr.message : String(restoreErr);
+          throw new Error(
+            `Failed to replace report directory (${replaceMsg}) and failed to restore backup (${restoreMsg}). ` +
+              `Your previous report is preserved at "${backupDir}" and should be manually restored.`,
+            { cause: restoreErr },
+          );
+        }
         throw replaceErr;
       }
       await rm(backupDir, { recursive: true, force: true }).catch(() => {});
