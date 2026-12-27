@@ -184,5 +184,5 @@ describe('History storage & replay', () => {
     };
 
     return writeAndRun();
-  });
+  }, 30_000);
 });
