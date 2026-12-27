@@ -1,0 +1,142 @@
+import type { Command } from 'commander';
+import { DEFAULT_CONFIG } from '../config/defaults.js';
+import { HttpMethodSchema, parseDurationMs } from '../config/schema.js';
+import { LoadTestEngine, type LoadTestResult } from '../engine/engine.js';
+import { redactHeaders } from '../safety/validation.js';
+
+interface TestCommandOptions {
+  users?: string;
+  rate?: string;
+  concurrency?: string;
+  duration?: string;
+  rampUp?: string;
+  maxRequests?: string;
+  timeout?: string;
+  method?: string;
+  header?: string[];
+  body?: string;
+  authorized?: boolean;
+}
+
+function parseHeaders(rawHeaders: string[] | undefined): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (!rawHeaders) {
+    return headers;
+  }
+  for (const entry of rawHeaders) {
+    const colonIndex = entry.indexOf(':');
+    if (colonIndex <= 0) {
+      throw new Error(`Invalid header format "${entry}". Expected "Name: Value".`);
+    }
+    const name = entry.slice(0, colonIndex).trim();
+    const value = entry.slice(colonIndex + 1).trim();
+    headers[name] = value;
+  }
+  return headers;
+}
+
+function formatResult(result: LoadTestResult): string {
+  const { metrics, terminationReason, config } = result;
+  const lines = [
+    '',
+    '--- Crowdly Load Test Summary ---',
+    `Target:             ${config.method} ${config.url}`,
+    `Termination:        ${terminationReason}`,
+    `Duration:           ${(metrics.elapsedMs / 1_000).toFixed(2)}s`,
+    `Total Requests:     ${metrics.totalRequests}`,
+    `Successful:         ${metrics.successfulRequests}`,
+    `Failed:             ${metrics.failedRequests}`,
+    `Actual RPS:         ${metrics.requestsPerSecond.toFixed(2)}`,
+    `Latency (ms):       min=${metrics.latency.minMs.toFixed(1)} avg=${metrics.latency.avgMs.toFixed(1)} p50=${metrics.latency.p50Ms.toFixed(1)} p90=${metrics.latency.p90Ms.toFixed(1)} p95=${metrics.latency.p95Ms.toFixed(1)} p99=${metrics.latency.p99Ms.toFixed(1)} max=${metrics.latency.maxMs.toFixed(1)}`,
+    `Status Codes:       ${JSON.stringify(metrics.statusDistribution)}`,
+  ];
+
+  if (Object.keys(metrics.errorCategories).length > 0) {
+    lines.push(`Error Categories:   ${JSON.stringify(metrics.errorCategories)}`);
+  }
+
+  return lines.join('\n');
+}
+
+export function registerTestCommand(program: Command): void {
+  program
+    .command('test')
+    .description('Run an HTTP load test against a target URL')
+    .argument('<url>', 'Target HTTP or HTTPS URL')
+    .option('-u, --users <number>', 'Number of virtual users', String(DEFAULT_CONFIG.users))
+    .option('-r, --rate <number>', 'Target requests per second (RPS)', String(DEFAULT_CONFIG.rate))
+    .option(
+      '-c, --concurrency <number>',
+      'Maximum concurrent connections',
+      String(DEFAULT_CONFIG.concurrency),
+    )
+    .option('-d, --duration <duration>', 'Test duration (e.g. 30s, 5m)', '10s')
+    .option('--ramp-up <duration>', 'Ramp-up duration (e.g. 10s)', '0s')
+    .option(
+      '-n, --max-requests <number>',
+      'Maximum total requests',
+      String(DEFAULT_CONFIG.maxRequests),
+    )
+    .option('-t, --timeout <duration>', 'Per-request timeout (e.g. 10s)', '10s')
+    .option('-m, --method <method>', 'HTTP method (GET, POST, PUT, PATCH, DELETE)', 'GET')
+    .option('-H, --header <header...>', 'Custom HTTP header in "Name: Value" format (repeatable)')
+    .option('-b, --body <json>', 'JSON request body string')
+    .option(
+      '--authorized',
+      'Confirm you own or are authorized to test a non-localhost target',
+      false,
+    )
+    .action(async (url: string, options: TestCommandOptions) => {
+      try {
+        const headers = parseHeaders(options.header);
+        const method = HttpMethodSchema.parse((options.method ?? 'GET').toUpperCase());
+
+        let parsedBody: unknown = undefined;
+        if (options.body !== undefined) {
+          try {
+            parsedBody = JSON.parse(options.body);
+          } catch {
+            parsedBody = options.body;
+          }
+        }
+
+        const engine = new LoadTestEngine({
+          url,
+          method,
+          headers,
+          body: parsedBody,
+          users: Number(options.users ?? DEFAULT_CONFIG.users),
+          rate: Number(options.rate ?? DEFAULT_CONFIG.rate),
+          concurrency: Number(options.concurrency ?? DEFAULT_CONFIG.concurrency),
+          durationMs: parseDurationMs(options.duration ?? '10s'),
+          rampUpMs: parseDurationMs(options.rampUp ?? '0s'),
+          maxRequests: Number(options.maxRequests ?? DEFAULT_CONFIG.maxRequests),
+          timeoutMs: parseDurationMs(options.timeout ?? '10s'),
+          authorized: Boolean(options.authorized),
+        });
+
+        const safeHeaders = redactHeaders(headers);
+        console.log(`Starting Crowdly load test against ${method} ${url}`);
+        if (Object.keys(safeHeaders).length > 0) {
+          console.log(`Headers: ${JSON.stringify(safeHeaders)}`);
+        }
+
+        const onSigInt = () => {
+          console.log('\nStopping load test gracefully...');
+          engine.stop();
+        };
+        process.once('SIGINT', onSigInt);
+
+        try {
+          const result = await engine.run();
+          console.log(formatResult(result));
+        } finally {
+          process.removeListener('SIGINT', onSigInt);
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(`Error: ${message}`);
+        process.exitCode = 1;
+      }
+    });
+}
