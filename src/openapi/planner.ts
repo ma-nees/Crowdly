@@ -371,11 +371,7 @@ export async function buildOpenApiTestPlan(options: OpenApiPlanOptions): Promise
     // Apply OpenAPI security requirement alternatives (OR across array items, AND within each object)
     let opSensitiveQueryParams: string[] = [];
     const rawSecurity = opObj && opObj.security !== undefined ? opObj.security : rootSecurity;
-    if (
-      Array.isArray(rawSecurity) &&
-      rawSecurity.length > 0 &&
-      Object.keys(securitySchemes).length > 0
-    ) {
+    if (Array.isArray(rawSecurity) && rawSecurity.length > 0) {
       let satisfied = false;
       const errors: string[] = [];
       let workingHeaders = { ...opHeaders };
@@ -383,13 +379,22 @@ export async function buildOpenApiTestPlan(options: OpenApiPlanOptions): Promise
       let workingSensitiveParams: string[] = [];
 
       for (const reqObj of rawSecurity) {
-        if (!isPlainObject(reqObj)) continue;
+        if (!isPlainObject(reqObj)) {
+          errors.push('Invalid security requirement entry (expected an object).');
+          continue;
+        }
+        const schemeNames = Object.keys(reqObj);
+        if (schemeNames.length === 0) {
+          // Per OpenAPI spec, an empty `{}` security requirement object allows unauthenticated access
+          satisfied = true;
+          break;
+        }
         const candidateHeaders = { ...opHeaders };
         const candidateQuery = new URLSearchParams(queryParams);
         const candidateSensitiveParams: string[] = [];
         let reqErr: string | null = null;
 
-        for (const schemeName of Object.keys(reqObj)) {
+        for (const schemeName of schemeNames) {
           reqErr = await applySecurityScheme(
             schemeName,
             securitySchemes,

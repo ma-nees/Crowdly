@@ -26,6 +26,7 @@ export interface LoadTestProgress {
 export interface RunOptions {
   onProgress?: (progress: LoadTestProgress) => void;
   progressIntervalMs?: number;
+  sensitiveQueryParams?: string[];
 }
 
 export interface LoadTestResult {
@@ -81,16 +82,17 @@ export class LoadTestEngine {
     let scheduledCount = 0;
     let inFlightCount = 0;
     const inFlightPromises = new Set<Promise<void>>();
+    const sensitiveParams = options?.sensitiveQueryParams;
+    const safeEndpoint = redactUrl(this.config.url, sensitiveParams);
     const failures: FailureRecord[] = [];
     const timeline: TimelineEvent[] = [
       {
         timestamp: new Date().toISOString(),
         elapsedMs: 0,
         event: 'Load test started',
-        details: `${this.config.method} ${redactUrl(this.config.url)}`,
+        details: `${this.config.method} ${safeEndpoint}`,
       },
     ];
-    const safeEndpoint = redactUrl(this.config.url);
 
     const emitProgress = () => {
       if (!options?.onProgress) {
@@ -179,7 +181,10 @@ export class LoadTestEngine {
                 method: this.config.method,
                 statusCode: measurement.statusCode,
                 errorCategory: measurement.errorCategory ?? 'unknown',
-                errorMessage: sanitizeErrorMessage(measurement.errorMessage ?? 'Request failed'),
+                errorMessage: sanitizeErrorMessage(
+                  measurement.errorMessage ?? 'Request failed',
+                  sensitiveParams,
+                ),
                 latencyMs: measurement.latencyMs,
               });
             }

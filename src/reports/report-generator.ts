@@ -62,16 +62,22 @@ export async function generateReport(
   const tempTimeline = path.join(tempDir, 'timeline.json');
 
   try {
+    const sensitiveQueryParams = options?.sensitiveQueryParams;
+
     const report = buildReportData(result, {
       startedAt: options?.startedAt,
       endedAt: options?.endedAt,
       generatedAt: now,
+      sensitiveQueryParams,
     });
     const failures = (options?.failures ?? result.failures).map((f) => ({
       ...f,
-      errorMessage: sanitizeErrorMessage(f.errorMessage),
+      errorMessage: sanitizeErrorMessage(f.errorMessage, sensitiveQueryParams),
     }));
-    const timeline = options?.timeline ?? result.timeline;
+    const timeline = (options?.timeline ?? result.timeline).map((ev) => ({
+      ...ev,
+      details: ev.details ? sanitizeErrorMessage(ev.details, sensitiveQueryParams) : undefined,
+    }));
 
     const html = renderHtmlReport(report, failures, timeline, options?.combinedOpenApi);
     const reportJsonPayload = options?.combinedOpenApi

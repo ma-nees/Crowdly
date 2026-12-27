@@ -108,7 +108,10 @@ export function generateInsights(result: LoadTestResult): PerformanceInsight[] {
  */
 export function buildReportData(
   result: LoadTestResult,
-  options?: Pick<ReportGeneratorOptions, 'startedAt' | 'endedAt' | 'generatedAt'>,
+  options?: Pick<
+    ReportGeneratorOptions,
+    'startedAt' | 'endedAt' | 'generatedAt' | 'sensitiveQueryParams'
+  >,
 ): ReportData {
   const endedAt = options?.endedAt ?? new Date();
   const startedAt =
@@ -128,7 +131,7 @@ export function buildReportData(
       durationMs: result.metrics.elapsedMs,
     },
     target: {
-      url: redactUrl(result.config.url),
+      url: redactUrl(result.config.url, options?.sensitiveQueryParams),
       method: result.config.method,
     },
     configuration: {

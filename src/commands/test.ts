@@ -265,6 +265,7 @@ export function registerTestCommand(program: Command): void {
               result = await engine.run({
                 onProgress: (progress) => dashboard.update(progress),
                 progressIntervalMs: 500,
+                sensitiveQueryParams: op.sensitiveQueryParams,
               });
             } finally {
               dashboard.stop();
@@ -282,6 +283,7 @@ export function registerTestCommand(program: Command): void {
               console.log(formatResult(combinedResult.combined));
             }
 
+            const allSensitiveParams = plan.selected.flatMap((o) => o.sensitiveQueryParams ?? []);
             let reportPath: string | undefined;
             const reportEnabled = isCli('report')
               ? options.report !== undefined && options.report !== false
@@ -294,6 +296,7 @@ export function registerTestCommand(program: Command): void {
                   startedAt: runStartedAt,
                   endedAt: runEndedAt,
                   combinedOpenApi: combinedResult,
+                  sensitiveQueryParams: allSensitiveParams,
                 });
                 reportPath = paths.indexHtmlPath;
                 console.log(`\nReport generated: ${paths.indexHtmlPath}`);
@@ -306,7 +309,6 @@ export function registerTestCommand(program: Command): void {
             }
 
             try {
-              const allSensitiveParams = plan.selected.flatMap((o) => o.sensitiveQueryParams ?? []);
               await recordTestRun(combinedResult.combined, {
                 reportPath,
                 sensitiveQueryParams: allSensitiveParams,

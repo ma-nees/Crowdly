@@ -2,7 +2,7 @@ import type { LoadTestResult, TerminationReason } from '../engine/engine.js';
 import type { ErrorCategory } from '../metrics/collector.js';
 import { computeLatencyStats, type LatencyStats } from '../metrics/statistics.js';
 import type { OpenApiTestPlan, PlannedOperation, SkippedOperation } from '../openapi/planner.js';
-import { redactUrl } from './serializers.js';
+import { redactUrl, sanitizeErrorMessage } from './serializers.js';
 import type { FailureRecord, TimelineEvent } from './types.js';
 
 const MAX_COMBINED_FAILURES = 1_000;
@@ -87,6 +87,7 @@ export function combineOpenApiResults(
       failures.push({
         ...failure,
         endpoint: `${operation.method} ${operation.path}`,
+        errorMessage: sanitizeErrorMessage(failure.errorMessage, operation.sensitiveQueryParams),
       });
     }
 
@@ -95,6 +96,9 @@ export function combineOpenApiResults(
       timeline.push({
         ...ev,
         event: `[${operation.method} ${operation.path}] ${ev.event}`,
+        details: ev.details
+          ? sanitizeErrorMessage(ev.details, operation.sensitiveQueryParams)
+          : undefined,
       });
     }
 

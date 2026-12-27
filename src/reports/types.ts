@@ -77,6 +77,7 @@ export interface ReportGeneratorOptions {
   generatedAt?: Date;
   failures?: FailureRecord[];
   timeline?: TimelineEvent[];
+  sensitiveQueryParams?: Iterable<string>;
 }
 
 export interface GeneratedReportPaths {

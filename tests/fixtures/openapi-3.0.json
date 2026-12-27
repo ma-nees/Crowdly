@@ -6,6 +6,12 @@
   },
   "security": [{ "bearerAuth": [] }],
   "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
     "parameters": {
       "LimitParam": {
         "name": "limit",

@@ -52,20 +52,36 @@ function escapeRegExp(value: string): string {
  * Pure, non-recursive credential redactor for raw text and malformed URLs.
  * Must NEVER call redactUrl() or sanitizeErrorMessage().
  */
+function encodeQueryParamName(value: string): string {
+  return encodeURIComponent(value).replace(
+    /[!'()*]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+}
+
 function redactCredentialsInText(value: string, extraSensitiveParams?: Iterable<string>): string {
   let sanitized = value.replace(/:\/\/[^/@\s]+@/g, '://[REDACTED]@');
   sanitized = sanitized.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [REDACTED]');
-  const extraList = extraSensitiveParams
-    ? Array.from(extraSensitiveParams)
-        .map((p) => p.trim())
-        .filter((p) => p.length > 0)
-        .map(escapeRegExp)
-    : [];
+  const extraSet = new Set<string>();
+  if (extraSensitiveParams) {
+    for (const raw of extraSensitiveParams) {
+      const trimmed = raw.trim();
+      if (trimmed.length === 0) continue;
+      extraSet.add(trimmed);
+      const encoded = encodeQueryParamName(trimmed);
+      if (encoded !== trimmed) {
+        extraSet.add(encoded);
+      }
+    }
+  }
+  const extraList = Array.from(extraSet)
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp);
   const baseNames =
-    'token|access_token|refresh_token|api_key|apikey|key|client_secret|secret|password|passwd|auth|authorization|signature|sig|cookie|session|session_id|sid|jwt';
-  const pattern = extraList.length > 0 ? `${baseNames}|${extraList.join('|')}` : baseNames;
-  const regex = new RegExp(`\\b(${pattern})=([^\\s&;"'#)]+)`, 'gi');
-  sanitized = sanitized.replace(regex, '$1=[REDACTED]');
+    'access_token|refresh_token|client_secret|authorization|session_id|signature|password|api_key|apikey|session|passwd|cookie|secret|token|auth|sig|sid|jwt|key';
+  const pattern = extraList.length > 0 ? `${extraList.join('|')}|${baseNames}` : baseNames;
+  const regex = new RegExp(`(^|[?&#;\\s"'(\\[,])(${pattern})=([^\\s&;"'#)]+)`, 'gi');
+  sanitized = sanitized.replace(regex, '$1$2=[REDACTED]');
   return sanitized;
 }
 
@@ -90,6 +106,9 @@ export function redactUrl(urlString: string, extraSensitiveParams?: Iterable<str
       const lower = p.trim().toLowerCase();
       if (lower.length > 0) {
         sensitiveSet.add(lower);
+        if (lower.includes('+')) {
+          sensitiveSet.add(lower.replace(/\+/g, ' '));
+        }
       }
     }
   }

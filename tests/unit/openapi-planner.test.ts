@@ -40,6 +40,7 @@ describe('OpenAPI test planner', () => {
       serverUrl: 'http://127.0.0.1:3000/',
       tags: ['users'],
       params: { 'X-Tenant-Id': 'tenant-1', limit: '5' },
+      headers: { Authorization: 'Bearer test-tok' },
       body: { name: 'Ada' },
       exclude: ['POST:/users'],
     });
@@ -212,5 +213,92 @@ describe('OpenAPI test planner', () => {
     });
     expect(overridden.selected[0]?.url).toBe('http://cli.local/items');
     expect(overridden.selected[1]?.url).toBe('http://cli.local/items');
+  });
+
+  it('never bypasses security when components.securitySchemes is missing, empty, or lacks a scheme', async () => {
+    const missingSchemesFile = path.join(tempDir, 'missing-schemes.json');
+    await writeFile(
+      missingSchemesFile,
+      JSON.stringify({
+        openapi: '3.0.3',
+        info: { title: 'NoSchemes', version: '1.0' },
+        servers: [{ url: 'http://127.0.0.1:3000' }],
+        security: [{ missingAuth: [] }],
+        paths: {
+          '/protected': { get: { responses: { '200': { description: 'OK' } } } },
+          '/public': { get: { security: [], responses: { '200': { description: 'OK' } } } },
+          '/optional': {
+            get: {
+              security: [{}, { missingAuth: [] }],
+              responses: { '200': { description: 'OK' } },
+            },
+          },
+        },
+      }),
+      'utf8',
+    );
+
+    const plan1 = await buildOpenApiTestPlan({ specPath: missingSchemesFile });
+    expect(plan1.selected.map((s) => s.path)).toEqual(['/public', '/optional']);
+    expect(plan1.skipped).toHaveLength(1);
+    expect(plan1.skipped[0]?.path).toBe('/protected');
+    expect(plan1.skipped[0]?.reason).toContain('is not defined in components.securitySchemes');
+
+    const emptySchemesFile = path.join(tempDir, 'empty-schemes.json');
+    await writeFile(
+      emptySchemesFile,
+      JSON.stringify({
+        openapi: '3.0.3',
+        info: { title: 'EmptySchemes', version: '1.0' },
+        servers: [{ url: 'http://127.0.0.1:3000' }],
+        components: {
+          securitySchemes: {},
+        },
+        paths: {
+          '/empty-schemes': {
+            get: {
+              security: [{ missingInEmpty: [] }],
+              responses: { '200': { description: 'OK' } },
+            },
+          },
+        },
+      }),
+      'utf8',
+    );
+
+    const planEmpty = await buildOpenApiTestPlan({ specPath: emptySchemesFile });
+    expect(planEmpty.selected).toHaveLength(0);
+    expect(planEmpty.skipped[0]?.reason).toContain('missingInEmpty');
+
+    const undefinedSchemeFile = path.join(tempDir, 'undefined-scheme.json');
+    await writeFile(
+      undefinedSchemeFile,
+      JSON.stringify({
+        openapi: '3.0.3',
+        info: { title: 'UndefinedScheme', version: '1.0' },
+        servers: [{ url: 'http://127.0.0.1:3000' }],
+        components: {
+          securitySchemes: {
+            bearerAuth: { type: 'http', scheme: 'bearer' },
+          },
+        },
+        paths: {
+          '/and-missing': {
+            get: {
+              security: [{ bearerAuth: [], undefinedKey: [] }],
+              responses: { '200': { description: 'OK' } },
+            },
+          },
+        },
+      }),
+      'utf8',
+    );
+
+    const plan2 = await buildOpenApiTestPlan({
+      specPath: undefinedSchemeFile,
+      env: { CROWDLY_BEARER_TOKEN: 'tok' },
+    });
+    expect(plan2.selected).toHaveLength(0);
+    expect(plan2.skipped[0]?.reason).toContain('undefinedKey');
   });
 });

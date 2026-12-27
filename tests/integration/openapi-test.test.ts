@@ -197,4 +197,208 @@ describe('CLI test --spec integration', () => {
       logSpy.mockRestore();
     }
   });
+
+  it('redacts custom non-standard API-key query param from timeline.json, index.html, report.json, logs, and history', async () => {
+    const { writeFile } = await import('node:fs/promises');
+    const customSpecPath = path.join(tempDir, 'custom-apikey.json');
+    await writeFile(
+      customSpecPath,
+      JSON.stringify({
+        openapi: '3.0.3',
+        info: { title: 'CustomKeyAPI', version: '1.0' },
+        servers: [{ url: baseUrl }],
+        components: {
+          securitySchemes: {
+            customQueryKey: { type: 'apiKey', name: 'InternalAccessKey', in: 'query' },
+          },
+        },
+        paths: {
+          '/items': {
+            get: {
+              security: [{ customQueryKey: [] }],
+              parameters: [{ name: 'page', in: 'query', required: false }],
+              responses: { '200': { description: 'OK' } },
+            },
+          },
+        },
+      }),
+      'utf8',
+    );
+
+    const reportDir = path.join(tempDir, 'custom-key-report');
+    const logs: string[] = [];
+    const logSpy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+      logs.push(args.map(String).join(' '));
+    });
+    const prevApiKey = process.env.CROWDLY_API_KEY;
+    process.env.CROWDLY_API_KEY = 'super-secret-value';
+
+    try {
+      const program = createProgram();
+      await program.parseAsync([
+        'node',
+        'crowdly',
+        'test',
+        '--spec',
+        customSpecPath,
+        '--param',
+        'page=3',
+        '--max-requests',
+        '1',
+        '--duration',
+        '1s',
+        '--rate',
+        '10',
+        '--users',
+        '1',
+        '--no-progress',
+        '--report',
+        reportDir,
+      ]);
+
+      const output = logs.join('\n');
+      expect(output).not.toContain('super-secret-value');
+      expect(output).toContain('page=3');
+
+      const [timelineRaw, reportRaw, htmlRaw, historyRaw] = await Promise.all([
+        readFile(path.join(reportDir, 'timeline.json'), 'utf8'),
+        readFile(path.join(reportDir, 'report.json'), 'utf8'),
+        readFile(path.join(reportDir, 'index.html'), 'utf8'),
+        readFile(process.env.CROWDLY_HISTORY_PATH!, 'utf8'),
+      ]);
+
+      for (const artifact of [timelineRaw, reportRaw, htmlRaw, historyRaw]) {
+        expect(artifact).not.toContain('super-secret-value');
+      }
+      expect(timelineRaw).toContain('page=3');
+    } finally {
+      if (prevApiKey === undefined) {
+        delete process.env.CROWDLY_API_KEY;
+      } else {
+        process.env.CROWDLY_API_KEY = prevApiKey;
+      }
+      logSpy.mockRestore();
+    }
+  });
+
+  it('redacts multiple custom API-key query params across HTTP 500, network errors, dashboard, and failures.json', async () => {
+    const { writeFile } = await import('node:fs/promises');
+    // Dedicated server returning HTTP 500 so failures.json is populated
+    const failServer = http.createServer((_req, res) => {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'boom' }));
+    });
+    await new Promise<void>((resolve) => failServer.listen(0, '127.0.0.1', () => resolve()));
+    const failPort = (failServer.address() as AddressInfo).port;
+    const failBaseUrl = `http://127.0.0.1:${failPort}`;
+
+    // Closed port for network error (ECONNREFUSED)
+    const closedServer = http.createServer();
+    await new Promise<void>((resolve) => closedServer.listen(0, '127.0.0.1', () => resolve()));
+    const closedPort = (closedServer.address() as AddressInfo).port;
+    await new Promise<void>((resolve, reject) =>
+      closedServer.close((err) => (err ? reject(err) : resolve())),
+    );
+    const closedBaseUrl = `http://127.0.0.1:${closedPort}`;
+
+    const multiSpecPath = path.join(tempDir, 'multi-custom-keys.json');
+    await writeFile(
+      multiSpecPath,
+      JSON.stringify({
+        openapi: '3.0.3',
+        info: { title: 'MultiKeyAPI', version: '1.0' },
+        servers: [{ url: failBaseUrl }],
+        components: {
+          securitySchemes: {
+            keyOne: { type: 'apiKey', name: 'InternalAccessKey', in: 'query' },
+            keyTwo: { type: 'apiKey', name: 'PartnerSecretToken', in: 'query' },
+          },
+        },
+        paths: {
+          '/fail-500': {
+            get: {
+              security: [{ keyOne: [] }],
+              parameters: [{ name: 'page', in: 'query', required: false }],
+              responses: { '200': { description: 'OK' } },
+            },
+          },
+          '/fail-net': {
+            servers: [{ url: closedBaseUrl }],
+            get: {
+              security: [{ keyTwo: [] }],
+              parameters: [{ name: 'page', in: 'query', required: false }],
+              responses: { '200': { description: 'OK' } },
+            },
+          },
+        },
+      }),
+      'utf8',
+    );
+
+    const reportDir = path.join(tempDir, 'multi-key-report');
+    const logs: string[] = [];
+    const stdoutWrites: string[] = [];
+    const logSpy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+      logs.push(args.map(String).join(' '));
+    });
+    const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
+      stdoutWrites.push(String(chunk));
+      return true;
+    });
+    const prevApiKey = process.env.CROWDLY_API_KEY;
+    process.env.CROWDLY_API_KEY = 'super-secret-value';
+
+    try {
+      const program = createProgram();
+      await program.parseAsync([
+        'node',
+        'crowdly',
+        'test',
+        '--spec',
+        multiSpecPath,
+        '--param',
+        'page=3',
+        '--max-requests',
+        '1',
+        '--duration',
+        '1s',
+        '--rate',
+        '10',
+        '--users',
+        '1',
+        '--report',
+        reportDir,
+      ]);
+
+      const combinedLogs = logs.join('\n') + '\n' + stdoutWrites.join('');
+      expect(combinedLogs).not.toContain('super-secret-value');
+
+      const [timelineRaw, reportRaw, failuresRaw, htmlRaw, historyRaw] = await Promise.all([
+        readFile(path.join(reportDir, 'timeline.json'), 'utf8'),
+        readFile(path.join(reportDir, 'report.json'), 'utf8'),
+        readFile(path.join(reportDir, 'failures.json'), 'utf8'),
+        readFile(path.join(reportDir, 'index.html'), 'utf8'),
+        readFile(process.env.CROWDLY_HISTORY_PATH!, 'utf8'),
+      ]);
+
+      for (const artifact of [timelineRaw, reportRaw, failuresRaw, htmlRaw, historyRaw]) {
+        expect(artifact).not.toContain('super-secret-value');
+      }
+
+      const failuresJson = JSON.parse(failuresRaw);
+      expect(failuresJson.failures.length).toBeGreaterThanOrEqual(2);
+      expect(timelineRaw).toContain('page=3');
+    } finally {
+      if (prevApiKey === undefined) {
+        delete process.env.CROWDLY_API_KEY;
+      } else {
+        process.env.CROWDLY_API_KEY = prevApiKey;
+      }
+      logSpy.mockRestore();
+      stdoutSpy.mockRestore();
+      await new Promise<void>((resolve, reject) => {
+        failServer.close((err) => (err ? reject(err) : resolve()));
+      });
+    }
+  });
 });

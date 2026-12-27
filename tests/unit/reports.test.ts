@@ -240,4 +240,116 @@ describe('HTML report template', () => {
     expect(html).not.toContain('linear-gradient');
     expect(html).not.toContain('backdrop-filter');
   });
+
+  it('redacts unusual and regex-metacharacter params in valid URLs ($access, client.secret, internal+key, internal%2Bkey, partner[key], token(name))', () => {
+    const extra = [
+      '$access',
+      'client.secret',
+      'internal+key',
+      'partner[key]',
+      'token(name)',
+      'InternalAccessKey',
+    ];
+
+    const validUrl =
+      'https://127.0.0.1:3000/items?$access=super-secret-value&$ACCESS=super-secret-value&client.secret=super-secret-value&internal+key=super-secret-value&internal%2Bkey=super-secret-value&partner[key]=super-secret-value&token(name)=super-secret-value&token=std-secret&page=3';
+    const redactedValid = redactUrl(validUrl, extra);
+    expect(redactedValid).not.toContain('super-secret-value');
+    expect(redactedValid).not.toContain('std-secret');
+    expect(redactedValid).toContain('page=3');
+
+    const unrelatedUrl =
+      'https://127.0.0.1:3000/items?clientXsecret=keep-me&internalkey=keep-me2&foo.client.secret=keep-me3&page=3';
+    const redactedUnrelated = redactUrl(unrelatedUrl, extra);
+    expect(redactedUnrelated).toContain('clientXsecret=keep-me');
+    expect(redactedUnrelated).toContain('internalkey=keep-me2');
+    expect(redactedUnrelated).toContain('foo.client.secret=keep-me3');
+    expect(redactedUnrelated).toContain('page=3');
+  });
+
+  it('redacts unusual and regex-metacharacter params in malformed URL fallback', () => {
+    const extra = ['$access', 'client.secret', 'internal+key', 'partner[key]', 'token(name)'];
+
+    const malformed =
+      'https://[::1/items?$access=super-secret-value&$ACCESS=super-secret-value&CLIENT.SECRET=super-secret-value&internal+key=super-secret-value&internal%2Bkey=super-secret-value&partner[key]=super-secret-value&token(name)=super-secret-value&api_key=std-secret&page=3';
+    const redactedMalformed = redactMalformedUrl(malformed, extra);
+    expect(redactedMalformed).not.toContain('super-secret-value');
+    expect(redactedMalformed).not.toContain('std-secret');
+    expect(redactedMalformed).toContain('page=3');
+
+    const malformedUnrelated =
+      'https://[::1/items?clientXsecret=keep-me&internalkey=keep-me2&foo.client.secret=keep-me3&page=3';
+    const redactedMalformedUnrelated = redactMalformedUrl(malformedUnrelated, extra);
+    expect(redactedMalformedUnrelated).toContain('clientXsecret=keep-me');
+    expect(redactedMalformedUnrelated).toContain('internalkey=keep-me2');
+    expect(redactedMalformedUnrelated).toContain('foo.client.secret=keep-me3');
+    expect(redactedMalformedUnrelated).toContain('page=3');
+  });
+
+  it('sanitizes embedded valid and malformed URLs in error messages for literal and URL-encoded params', () => {
+    const extra = ['$access', 'client.secret', 'internal+key', 'partner[key]', 'token(name)'];
+    const msg =
+      'connect ECONNREFUSED https://127.0.0.1:3000/items?internal+key=super-secret-value&internal%2Bkey=super-secret-value&partner%5Bkey%5D=super-secret-value&page=3 and https://[::1/items?%24access=super-secret-value&token%28name%29=super-secret-value&client.secret=super-secret-value&page=3';
+    const sanitized = sanitizeErrorMessage(msg, extra);
+    expect(sanitized).not.toContain('super-secret-value');
+    expect(sanitized).toContain('page=3');
+  });
+
+  it('redacts custom sensitiveQueryParams in direct generateReport() calls without combinedOpenApi', async () => {
+    const { mkdtemp, readFile, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const path = await import('node:path');
+    const { generateReport } = await import('../../src/reports/report-generator.js');
+
+    const dir = await mkdtemp(path.join(tmpdir(), 'crowdly-direct-report-'));
+    try {
+      const result = createSampleResult({
+        config: {
+          ...createSampleResult().config,
+          url: 'http://127.0.0.1:3000/items?InternalAccessKey=super-secret-value&page=3',
+        },
+        failures: [
+          {
+            timestamp: '2026-01-01T00:00:00.000Z',
+            endpoint: 'http://127.0.0.1:3000/items?InternalAccessKey=%5BREDACTED%5D&page=3',
+            method: 'GET',
+            statusCode: 500,
+            errorCategory: 'http_5xx',
+            errorMessage:
+              'Request failed for http://127.0.0.1:3000/items?internalaccesskey=super-secret-value&page=3',
+            latencyMs: 12,
+          },
+        ],
+        timeline: [
+          {
+            timestamp: '2026-01-01T00:00:00.000Z',
+            elapsedMs: 0,
+            event: 'Load test started',
+            details: 'GET http://127.0.0.1:3000/items?InternalAccessKey=super-secret-value&page=3',
+          },
+        ],
+      });
+
+      const paths = await generateReport(result, {
+        outputDir: path.join(dir, 'out'),
+        sensitiveQueryParams: ['InternalAccessKey'],
+      });
+
+      const [reportRaw, failuresRaw, timelineRaw, htmlRaw] = await Promise.all([
+        readFile(paths.reportJsonPath, 'utf8'),
+        readFile(paths.failuresJsonPath, 'utf8'),
+        readFile(paths.timelineJsonPath, 'utf8'),
+        readFile(paths.indexHtmlPath, 'utf8'),
+      ]);
+
+      for (const content of [reportRaw, failuresRaw, timelineRaw, htmlRaw]) {
+        expect(content).not.toContain('super-secret-value');
+      }
+      expect(reportRaw).toContain('page=3');
+      expect(failuresRaw).toContain('page=3');
+      expect(timelineRaw).toContain('page=3');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });
