@@ -253,7 +253,8 @@ describe('HTML Report Generator integration', () => {
   });
 
   it('waits for all pending writes to settle before cleaning up temp directory', async () => {
-    const outDir = path.join(tempRoot, 'pending-writes');
+    const { readdir } = await import('node:fs/promises');
+    const outDir = path.join(tempRoot, 'pending-writes-deterministic');
     const result = await new LoadTestEngine({
       url: baseUrl,
       users: 1,
@@ -263,33 +264,89 @@ describe('HTML Report Generator integration', () => {
       maxRequests: 1,
     }).run();
 
-    let pendingSettled = false;
+    let resolvePending!: () => void;
+    const pendingWrite = new Promise<void>((resolve) => {
+      resolvePending = resolve;
+    });
+    let resolveWriteStarted!: () => void;
+    const writeStarted = new Promise<void>((resolve) => {
+      resolveWriteStarted = resolve;
+    });
     let writeCount = 0;
+    let settled = false;
 
-    await expect(
-      generateReport(result, {
-        outputDir: outDir,
-        fsHooks: {
-          writeFile: async () => {
-            writeCount += 1;
-            if (writeCount === 1) {
-              throw new Error('First write failed');
-            }
-            if (writeCount === 2) {
-              await new Promise<void>((resolve) => {
-                setTimeout(() => {
-                  pendingSettled = true;
-                  resolve();
-                }, 20);
-              });
-            }
-          },
+    const genPromise = generateReport(result, {
+      outputDir: outDir,
+      fsHooks: {
+        writeFile: async () => {
+          writeCount += 1;
+          if (writeCount === 1) {
+            throw new Error('First write failed');
+          }
+          if (writeCount === 2) {
+            resolveWriteStarted();
+            await pendingWrite;
+          }
         },
-      }),
-    ).rejects.toThrow('First write failed');
+      },
+    });
+    genPromise.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
 
-    expect(writeCount).toBe(4);
-    expect(pendingSettled).toBe(true);
+    try {
+      await writeStarted;
+
+      expect(settled).toBe(false);
+      const entriesWhilePending = await readdir(tempRoot);
+      expect(
+        entriesWhilePending.some((e) => e.startsWith('pending-writes-deterministic.tmp-')),
+      ).toBe(true);
+
+      resolvePending();
+      await expect(genPromise).rejects.toThrow('First write failed');
+      expect(writeCount).toBe(4);
+
+      const entriesAfterSettle = await readdir(tempRoot);
+      expect(
+        entriesAfterSettle.some((e) => e.startsWith('pending-writes-deterministic.tmp-')),
+      ).toBe(false);
+    } finally {
+      resolvePending?.();
+    }
+  });
+
+  it('cleans up temp directory if report data building throws', async () => {
+    const { readdir } = await import('node:fs/promises');
+    const reportBuilder = await import('../../src/reports/report-builder.js');
+    const spy = vi.spyOn(reportBuilder, 'buildReportData').mockImplementationOnce(() => {
+      throw new Error('Builder failure');
+    });
+
+    const outDir = path.join(tempRoot, 'builder-throws');
+    const result = await new LoadTestEngine({
+      url: baseUrl,
+      users: 1,
+      rate: 10,
+      concurrency: 1,
+      durationMs: 500,
+      maxRequests: 1,
+    }).run();
+
+    try {
+      await expect(generateReport(result, { outputDir: outDir })).rejects.toThrow(
+        'Builder failure',
+      );
+      const entries = await readdir(tempRoot);
+      expect(entries.some((e) => e.startsWith('builder-throws.tmp-'))).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('preserves backup and includes both errors and backup path when restore fails', async () => {

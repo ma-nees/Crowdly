@@ -52,25 +52,24 @@ export async function generateReport(
   const tempDir = `${targetDir}.tmp-${randomUUID().slice(0, 8)}`;
   await mkdir(tempDir, { recursive: true });
 
-  const report = buildReportData(result, {
-    startedAt: options?.startedAt,
-    endedAt: options?.endedAt,
-    generatedAt: now,
-  });
-  const failures = (options?.failures ?? result.failures).map((f) => ({
-    ...f,
-    errorMessage: sanitizeErrorMessage(f.errorMessage),
-  }));
-  const timeline = options?.timeline ?? result.timeline;
-
   const tempIndex = path.join(tempDir, 'index.html');
   const tempReport = path.join(tempDir, 'report.json');
   const tempFailures = path.join(tempDir, 'failures.json');
   const tempTimeline = path.join(tempDir, 'timeline.json');
 
-  const html = renderHtmlReport(report, failures, timeline);
-
   try {
+    const report = buildReportData(result, {
+      startedAt: options?.startedAt,
+      endedAt: options?.endedAt,
+      generatedAt: now,
+    });
+    const failures = (options?.failures ?? result.failures).map((f) => ({
+      ...f,
+      errorMessage: sanitizeErrorMessage(f.errorMessage),
+    }));
+    const timeline = options?.timeline ?? result.timeline;
+
+    const html = renderHtmlReport(report, failures, timeline);
     const writeResults = await Promise.allSettled([
       writeFn(tempIndex, html, 'utf8'),
       writeFn(tempReport, JSON.stringify(report, null, 2), 'utf8'),
