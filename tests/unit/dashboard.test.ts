@@ -128,7 +128,7 @@ describe('Dashboard renderer', () => {
       },
     });
 
-    for (const cols of [40, 60, 80]) {
+    for (const cols of [20, 40, 60, 80]) {
       for (const useColor of [false, true]) {
         const output = renderDashboard(largeSnapshot, {
           targetUrl: 'https://api.example.com/v1/orders/checkout',

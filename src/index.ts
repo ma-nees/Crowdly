@@ -22,3 +22,15 @@ export {
 } from './metrics/collector.js';
 export { computeLatencyStats, computePercentile, type LatencyStats } from './metrics/statistics.js';
 export { isLocalhostTarget, validateTargetSafety, redactHeaders } from './safety/validation.js';
+export { generateReport } from './reports/report-generator.js';
+export { buildReportData, generateInsights } from './reports/report-builder.js';
+export { escapeHtml, safeJsonForHtml, redactUrl } from './reports/serializers.js';
+export {
+  REPORT_SCHEMA_VERSION,
+  type FailureRecord,
+  type GeneratedReportPaths,
+  type PerformanceInsight,
+  type ReportData,
+  type ReportGeneratorOptions,
+  type TimelineEvent,
+} from './reports/types.js';

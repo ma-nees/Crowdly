@@ -27,8 +27,8 @@ function colorize(text: string, code: string, useColor: boolean): string {
  */
 export function renderDashboard(progress: LoadTestProgress, options: RenderOptions): string {
   const useColor = options.useColor ?? false;
-  const cols = Math.max(40, options.columns ?? 80);
-  const barWidth = Math.min(30, Math.max(10, cols - 14));
+  const cols = Math.max(1, options.columns ?? 80);
+  const barWidth = Math.min(30, Math.max(5, cols - 14));
 
   const { metrics } = progress;
   const buckets = computeStatusBuckets(metrics.statusDistribution);

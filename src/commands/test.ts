@@ -3,6 +3,7 @@ import { DEFAULT_CONFIG } from '../config/defaults.js';
 import { HttpMethodSchema, parseDurationMs } from '../config/schema.js';
 import { LiveDashboard } from '../dashboard/dashboard.js';
 import { LoadTestEngine, type LoadTestResult } from '../engine/engine.js';
+import { generateReport } from '../reports/report-generator.js';
 import { redactHeaders } from '../safety/validation.js';
 
 interface TestCommandOptions {
@@ -18,6 +19,7 @@ interface TestCommandOptions {
   body?: string;
   authorized?: boolean;
   progress?: boolean;
+  report?: string | boolean;
 }
 
 function parseHeaders(rawHeaders: string[] | undefined): Record<string, string> {
@@ -93,6 +95,10 @@ export function registerTestCommand(program: Command): void {
       false,
     )
     .option('--no-progress', 'Disable the live terminal dashboard')
+    .option(
+      '--report [dir]',
+      'Generate an offline HTML and JSON report (optional output directory)',
+    )
     .action(async (url: string, options: TestCommandOptions) => {
       try {
         const headers = parseHeaders(options.header);
@@ -145,8 +151,10 @@ export function registerTestCommand(program: Command): void {
         process.once('SIGINT', onSigInt);
 
         dashboard.start();
+        const startedAt = new Date();
+        let result: LoadTestResult;
         try {
-          const result = await engine.run({
+          result = await engine.run({
             onProgress: (progress) => dashboard.update(progress),
             progressIntervalMs: 500,
           });
@@ -155,6 +163,18 @@ export function registerTestCommand(program: Command): void {
         } finally {
           dashboard.stop();
           process.removeListener('SIGINT', onSigInt);
+        }
+        const endedAt = new Date();
+
+        if (options.report !== undefined && options.report !== false) {
+          const outputDir = typeof options.report === 'string' ? options.report : undefined;
+          try {
+            const paths = await generateReport(result, { outputDir, startedAt, endedAt });
+            console.log(`\nReport generated: ${paths.indexHtmlPath}`);
+          } catch (reportError) {
+            const msg = reportError instanceof Error ? reportError.message : String(reportError);
+            console.error(`\nFailed to generate report: ${msg}`);
+          }
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

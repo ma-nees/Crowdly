@@ -1,0 +1,140 @@
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createProgram } from '../../src/cli/program.js';
+import { LoadTestEngine } from '../../src/engine/engine.js';
+import { generateReport } from '../../src/reports/report-generator.js';
+
+describe('HTML Report Generator integration', () => {
+  let server: http.Server;
+  let baseUrl: string;
+  let tempRoot: string;
+
+  beforeAll(async () => {
+    server = http.createServer((req, res) => {
+      if (req.url === '/fail') {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'fail' }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as AddressInfo;
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+    tempRoot = await mkdtemp(path.join(tmpdir(), 'crowdly-report-test-'));
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+    await rm(tempRoot, { recursive: true, force: true });
+  });
+
+  it('generates all 4 report files matching engine results', async () => {
+    const outDir = path.join(tempRoot, 'run-1');
+    const engine = new LoadTestEngine({
+      url: baseUrl,
+      users: 2,
+      rate: 20,
+      concurrency: 2,
+      durationMs: 1_000,
+      maxRequests: 4,
+    });
+
+    const result = await engine.run();
+    const paths = await generateReport(result, { outputDir: outDir });
+
+    expect(existsSync(paths.indexHtmlPath)).toBe(true);
+    expect(existsSync(paths.reportJsonPath)).toBe(true);
+    expect(existsSync(paths.failuresJsonPath)).toBe(true);
+    expect(existsSync(paths.timelineJsonPath)).toBe(true);
+
+    const reportJson = JSON.parse(await readFile(paths.reportJsonPath, 'utf8'));
+    expect(reportJson.schemaVersion).toBe('1.0');
+    expect(reportJson.summary.totalRequests).toBe(result.metrics.totalRequests);
+    expect(reportJson.summary.successfulRequests).toBe(result.metrics.successfulRequests);
+  });
+
+  it('does not silently overwrite existing non-empty report directories', async () => {
+    const outDir = path.join(tempRoot, 'existing');
+    const engine = new LoadTestEngine({
+      url: baseUrl,
+      users: 1,
+      rate: 10,
+      concurrency: 1,
+      durationMs: 500,
+      maxRequests: 1,
+    });
+    const result = await engine.run();
+    await generateReport(result, { outputDir: outDir });
+
+    await expect(generateReport(result, { outputDir: outDir })).rejects.toThrow(
+      /already exists and is not empty/,
+    );
+  });
+
+  it('fails safely when output path is an existing file', async () => {
+    const filePath = path.join(tempRoot, 'not-a-dir.txt');
+    await writeFile(filePath, 'hello', 'utf8');
+
+    const result = await new LoadTestEngine({
+      url: baseUrl,
+      users: 1,
+      rate: 10,
+      concurrency: 1,
+      durationMs: 500,
+      maxRequests: 1,
+    }).run();
+
+    await expect(generateReport(result, { outputDir: filePath })).rejects.toThrow(
+      /not a directory/,
+    );
+  });
+
+  it('generates report via CLI --report with --no-progress and on SIGINT cancellation', async () => {
+    const outDir = path.join(tempRoot, 'cli-cancel');
+    const logs: string[] = [];
+    const logSpy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+      logs.push(args.map(String).join(' '));
+    });
+
+    try {
+      const program = createProgram();
+      const runPromise = program.parseAsync([
+        'node',
+        'crowdly',
+        'test',
+        baseUrl,
+        '--users',
+        '2',
+        '--rate',
+        '10',
+        '--duration',
+        '5s',
+        '--max-requests',
+        '1000',
+        '--no-progress',
+        '--report',
+        outDir,
+      ]);
+
+      setTimeout(() => {
+        process.emit('SIGINT', 'SIGINT');
+      }, 150);
+
+      await runPromise;
+
+      expect(existsSync(path.join(outDir, 'index.html'))).toBe(true);
+      expect(logs.join('\n')).toContain('Report generated:');
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+});
