@@ -113,4 +113,38 @@ describe('CLI init, config, test --config, history, and replay integration', () 
       logSpy.mockRestore();
     }
   });
+
+  it('validates --shell option on replay and rejects unsupported values', async () => {
+    const logs: string[] = [];
+    const errors: string[] = [];
+    const logSpy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+      logs.push(args.map(String).join(' '));
+    });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      errors.push(args.map(String).join(' '));
+    });
+    const prevExitCode = process.exitCode;
+
+    try {
+      for (const shell of ['posix', 'powershell', 'cmd']) {
+        logs.length = 0;
+        process.exitCode = 0;
+        const program = createProgram();
+        await program.parseAsync(['node', 'crowdly', 'replay', '--dry-run', '--shell', shell]);
+        expect(process.exitCode).toBe(0);
+        expect(logs.join('\n')).toContain(`Reconstructed command (${shell}):`);
+      }
+
+      errors.length = 0;
+      process.exitCode = 0;
+      const badProgram = createProgram();
+      await badProgram.parseAsync(['node', 'crowdly', 'replay', '--dry-run', '--shell', 'fish']);
+      expect(process.exitCode).toBe(1);
+      expect(errors.join('\n')).toContain('Unsupported shell');
+    } finally {
+      process.exitCode = prevExitCode;
+      logSpy.mockRestore();
+      errSpy.mockRestore();
+    }
+  });
 });

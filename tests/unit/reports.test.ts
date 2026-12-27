@@ -4,6 +4,7 @@ import { renderHtmlReport } from '../../src/reports/html/template.js';
 import { buildReportData } from '../../src/reports/report-builder.js';
 import {
   escapeHtml,
+  redactMalformedUrl,
   redactUrl,
   safeJsonForHtml,
   sanitizeErrorMessage,
@@ -99,6 +100,35 @@ describe('Report serializers & security', () => {
     expect(redacted).not.toContain('secretpass');
     expect(redacted).not.toContain('tok999');
     expect(redacted).toContain('[REDACTED]');
+  });
+
+  it('handles malformed URLs and embedded errors without recursion or stack overflow', () => {
+    const cases = [
+      'https://[::1',
+      'https://user:SECRET@example.com/path',
+      'https://example.com?token=SECRET',
+      'https://example.com?access_token=SECRET',
+      'https://example.com?api_key=SECRET',
+      'https://example.com?client_secret=SECRET',
+      'https://example.com?password=SECRET',
+      'https://example.com?signature=SECRET',
+      'https://[::1]:badport/path?token=SECRET',
+      'https://user:SECRET@[::1/path?api_key=SECRET\t\n',
+      'Error connecting to https://[::1 and https://u:SECRET@host:99999/a?client_secret=SECRET',
+    ];
+
+    for (const input of cases) {
+      expect(() => redactUrl(input)).not.toThrow();
+      expect(() => redactMalformedUrl(input)).not.toThrow();
+      expect(() => sanitizeErrorMessage(input)).not.toThrow();
+
+      expect(redactUrl(input)).not.toContain('SECRET');
+      expect(sanitizeErrorMessage(input)).not.toContain('SECRET');
+    }
+
+    // Exact recursion regression: calling repeatedly on invalid IPv6 URL must return immediately
+    expect(redactUrl('https://[::1')).toBe('https://[::1');
+    expect(sanitizeErrorMessage('failed: https://[::1')).toBe('failed: https://[::1');
   });
 
   it('redacts X-Auth-Token and X-Access-Token headers', () => {

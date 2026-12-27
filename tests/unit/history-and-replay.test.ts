@@ -1,8 +1,13 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { formatReplayCommand, quoteShellArg } from '../../src/history/replay.js';
+import {
+  formatReplayCommand,
+  quoteShellArg,
+  UnsupportedCmdArgumentError,
+} from '../../src/history/replay.js';
 import { appendHistoryEntry, readHistory } from '../../src/history/storage.js';
 import { MAX_HISTORY_ENTRIES, type HistoryEntry } from '../../src/history/types.js';
 
@@ -51,7 +56,6 @@ describe('History storage & replay', () => {
     await expect(appendHistoryEntry(makeEntry('new-1'), corruptPath)).rejects.toThrow(
       /corrupted JSON/,
     );
-    const { readFile } = await import('node:fs/promises');
     expect(await readFile(corruptPath, 'utf8')).toBe('{not-valid-json');
 
     const badVersionPath = path.join(tempDir, 'bad-version.json');
@@ -90,32 +94,79 @@ describe('History storage & replay', () => {
     expect(cmd).toContain('my reports');
   });
 
-  it('quotes shell-sensitive characters and supports custom reportDirOverride', () => {
+  it('quotes shell-sensitive characters including POSIX glob chars and supports reportDirOverride', () => {
     const cmd = formatReplayCommand(
       makeEntry('xyz99999', {
         targetUrl: 'http://localhost:3000/api?a=1&b=$HOME',
       }),
       'C:\\my reports\\run & 1',
+      'posix',
     );
     expect(cmd).toContain("'http://localhost:3000/api?a=1&b=$HOME'");
     expect(cmd).toContain("'C:\\my reports\\run & 1'");
+    expect(quoteShellArg('', 'posix')).toBe("''");
+    expect(quoteShellArg('*.txt?[a]~#', 'posix')).toBe("'*.txt?[a]~#'");
   });
 
-  it('quotes difficult arguments for posix, powershell, and cmd shells', () => {
-    const tricky = 'C:\\my reports\\it\'s 100% $PATH & "test"!';
-    expect(quoteShellArg(tricky, 'posix')).toBe(`'C:\\my reports\\it'\\''s 100% $PATH & "test"!'`);
-    expect(quoteShellArg(tricky, 'powershell')).toBe(
-      `'C:\\my reports\\it''s 100% $PATH & "test"!'`,
+  it('quotes arguments for powershell and refuses unsafe CMD characters explicitly', () => {
+    expect(quoteShellArg('', 'powershell')).toBe("''");
+    expect(quoteShellArg("C:\\my dir\\it's $HOME `tick`\\", 'powershell')).toBe(
+      "'C:\\my dir\\it''s $HOME `tick`\\'",
     );
-    expect(quoteShellArg(tricky, 'cmd')).toBe(`"C:\\my reports\\it's 100%% $PATH & ""test""!"`);
+
+    expect(quoteShellArg('', 'cmd')).toBe('""');
+    expect(quoteShellArg('C:\\my reports\\', 'cmd')).toBe('"C:\\my reports\\\\"');
+
+    expect(() => quoteShellArg('100%PATH%', 'cmd')).toThrow(UnsupportedCmdArgumentError);
+    expect(() => quoteShellArg('bang!var!', 'cmd')).toThrow(UnsupportedCmdArgumentError);
+    expect(() => quoteShellArg('has "quote"', 'cmd')).toThrow(UnsupportedCmdArgumentError);
+    expect(() => quoteShellArg('line1\nline2', 'cmd')).toThrow(UnsupportedCmdArgumentError);
   });
 
-  it('quotes difficult arguments for posix, powershell, and cmd shells', () => {
-    const tricky = 'C:\\my reports\\it\'s 100% $PATH & "test"!';
-    expect(quoteShellArg(tricky, 'posix')).toBe(`'C:\\my reports\\it'\\''s 100% $PATH & "test"!'`);
-    expect(quoteShellArg(tricky, 'powershell')).toBe(
-      `'C:\\my reports\\it''s 100% $PATH & "test"!'`,
-    );
-    expect(quoteShellArg(tricky, 'cmd')).toBe(`"C:\\my reports\\it's 100%% $PATH & ""test""!"`);
+  it('round-trips arguments accurately through available real shells', () => {
+    const echoScript = path.join(tempDir, 'echo-args.cjs');
+    const scriptBody = 'console.log(JSON.stringify(process.argv.slice(2)));\n';
+
+    const writeAndRun = async () => {
+      await writeFile(echoScript, scriptBody, 'utf8');
+
+      if (process.platform === 'win32') {
+        const psArgs = [
+          'http://localhost:3000/api?a=1&b=2',
+          "C:\\my reports\\it's $HOME `tick`",
+          '*.json?[0]~#',
+        ];
+        const psCommand = `${quoteShellArg(process.execPath, 'powershell')} ${quoteShellArg(echoScript, 'powershell')} ${psArgs.map((a) => quoteShellArg(a, 'powershell')).join(' ')}`;
+        const psOut = execFileSync(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-Command', `& ${psCommand}`],
+          { encoding: 'utf8' },
+        );
+        expect(JSON.parse(psOut.trim())).toEqual(psArgs);
+
+        const cmdArgs = [
+          'http://localhost:3000/api?a=1&b=2',
+          'C:\\my reports\\run & 1\\',
+          'simple-arg',
+        ];
+        const cmdLine = `${quoteShellArg(process.execPath, 'cmd')} ${quoteShellArg(echoScript, 'cmd')} ${cmdArgs.map((a) => quoteShellArg(a, 'cmd')).join(' ')}`;
+        const cmdOut = execFileSync('cmd.exe', ['/d', '/s', '/c', `"${cmdLine}"`], {
+          encoding: 'utf8',
+          windowsVerbatimArguments: true,
+        });
+        expect(JSON.parse(cmdOut.trim())).toEqual(cmdArgs);
+      } else {
+        const posixArgs = [
+          '',
+          'http://localhost:3000/api?a=1&b=$HOME',
+          'it\'s a "test" *.txt?[a]~#;()|<>\t\\end',
+        ];
+        const posixLine = `${quoteShellArg(process.execPath, 'posix')} ${quoteShellArg(echoScript, 'posix')} ${posixArgs.map((a) => quoteShellArg(a, 'posix')).join(' ')}`;
+        const posixOut = execFileSync('/bin/sh', ['-c', posixLine], { encoding: 'utf8' });
+        expect(JSON.parse(posixOut.trim())).toEqual(posixArgs);
+      }
+    };
+
+    return writeAndRun();
   });
 });

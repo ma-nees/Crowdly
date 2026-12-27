@@ -45,7 +45,29 @@ export function safeJsonForHtml(data: unknown): string {
 }
 
 /**
- * Redacts sensitive query parameter values from a URL string.
+ * Pure, non-recursive credential redactor for raw text and malformed URLs.
+ * Must NEVER call redactUrl() or sanitizeErrorMessage().
+ */
+function redactCredentialsInText(value: string): string {
+  let sanitized = value.replace(/:\/\/[^/@\s]+@/g, '://[REDACTED]@');
+  sanitized = sanitized.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [REDACTED]');
+  sanitized = sanitized.replace(
+    /\b(token|access_token|refresh_token|api_key|apikey|key|client_secret|secret|password|passwd|auth|authorization|signature|sig|cookie|session|session_id|sid|jwt)=([^\s&;"'#)]+)/gi,
+    '$1=[REDACTED]',
+  );
+  return sanitized;
+}
+
+/**
+ * Dedicated, non-recursive fallback for malformed URLs that fail `new URL()`.
+ */
+export function redactMalformedUrl(urlString: string): string {
+  return redactCredentialsInText(urlString);
+}
+
+/**
+ * Redacts credentials and sensitive query parameter values from a URL string.
+ * Never throws on malformed input and never recurses back into sanitizeErrorMessage().
  */
 export function redactUrl(urlString: string): string {
   try {
@@ -63,20 +85,16 @@ export function redactUrl(urlString: string): string {
     }
     return parsed.toString();
   } catch {
-    return sanitizeErrorMessage(urlString.replace(/:\/\/[^/@\s]+@/g, '://[REDACTED]@'));
+    return redactMalformedUrl(urlString);
   }
 }
 
 /**
  * Sanitizes network/HTTP error messages by redacting embedded URLs and credential patterns
  * while preserving error codes and diagnostic context.
+ * Strictly acyclic: sanitizeErrorMessage -> redactUrl -> redactMalformedUrl -> redactCredentialsInText.
  */
 export function sanitizeErrorMessage(message: string): string {
-  let sanitized = message.replace(/https?:\/\/[^\s"'<>]+/gi, (match) => redactUrl(match));
-  sanitized = sanitized.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [REDACTED]');
-  sanitized = sanitized.replace(
-    /\b(token|access_token|api_key|apikey|client_secret|secret|password|passwd|signature|sig|cookie|session)=([^\s&;"']+)/gi,
-    '$1=[REDACTED]',
-  );
-  return sanitized;
+  const withRedactedUrls = message.replace(/https?:\/\/[^\s"'<>]+/gi, (match) => redactUrl(match));
+  return redactCredentialsInText(withRedactedUrls);
 }

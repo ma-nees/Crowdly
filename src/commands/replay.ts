@@ -7,6 +7,7 @@ import {
   type ReplayShell,
 } from '../history/replay.js';
 import { readHistory } from '../history/storage.js';
+import { redactUrl } from '../reports/serializers.js';
 import { isLocalhostTarget } from '../safety/validation.js';
 
 interface ReplayOptions {
@@ -46,6 +47,7 @@ export function registerReplayCommand(program: Command): void {
           return;
         }
         const shell: ReplayShell = rawShell;
+
         const history = await readHistory();
         if (history.entries.length === 0) {
           console.error('Error: No test runs found in history.');
@@ -60,7 +62,12 @@ export function registerReplayCommand(program: Command): void {
           return;
         }
 
-        const cmdString = formatReplayCommand(entry, options.report, shell);
+        const safeEntry = {
+          ...entry,
+          targetUrl: redactUrl(entry.targetUrl),
+        };
+
+        const cmdString = formatReplayCommand(safeEntry, options.report, shell);
         console.log(`Reconstructed command (${shell}):\n  ${cmdString}`);
 
         if (entry.hadSensitiveHeaders) {
