@@ -13,6 +13,7 @@ const CLEAR_TO_END = '\x1b[0J';
 export class LiveDashboard {
   private readonly stream: TerminalStream;
   private readonly enabled: boolean;
+  private readonly useColor: boolean;
   private active = false;
   private lastLineCount = 0;
   private lastProgress: LoadTestProgress | null = null;
@@ -25,8 +26,12 @@ export class LiveDashboard {
 
   constructor(private readonly options: DashboardOptions) {
     this.stream = options.stream ?? process.stdout;
-    const isCI = options.isCI ?? Boolean(process.env.CI);
+    const env = options.env ?? process.env;
+    const isCI = options.isCI ?? Boolean(env.CI);
     this.enabled = Boolean(this.stream.isTTY) && !isCI && !options.noProgress;
+    const noColor = env.NO_COLOR !== undefined && env.NO_COLOR !== '';
+    const isDumbTerm = env.TERM === 'dumb';
+    this.useColor = this.enabled && !noColor && !isDumbTerm;
   }
 
   isEnabled(): boolean {
@@ -58,7 +63,7 @@ export class LiveDashboard {
         targetUrl: this.options.targetUrl,
         method: this.options.method,
         columns: this.stream.columns ?? 80,
-        useColor: true,
+        useColor: this.useColor,
       });
 
       const moveUp = this.lastLineCount > 0 ? `\x1b[${this.lastLineCount}A\r` : '\r';

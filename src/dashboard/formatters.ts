@@ -1,3 +1,16 @@
+export function truncateText(text: string, maxLength: number): string {
+  if (maxLength <= 0) {
+    return '';
+  }
+  if (text.length <= maxLength) {
+    return text;
+  }
+  if (maxLength <= 3) {
+    return text.slice(0, maxLength);
+  }
+  return `${text.slice(0, maxLength - 3)}...`;
+}
+
 export function safeNumber(value: number, fallback = 0): number {
   return Number.isFinite(value) ? value : fallback;
 }

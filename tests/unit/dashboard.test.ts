@@ -84,6 +84,23 @@ describe('Dashboard renderer', () => {
     expect(output).not.toContain('Infinity');
   });
 
+  it('handles 40, 60, 80, and 120 column widths and long URLs without line wrapping', () => {
+    const longUrl =
+      'https://api.example.com/v1/very/long/endpoint/path/with/many/segments?query=1234567890';
+    for (const cols of [40, 60, 80, 120]) {
+      const output = renderDashboard(createProgressSnapshot(), {
+        targetUrl: longUrl,
+        method: 'POST',
+        columns: cols,
+        useColor: false,
+      });
+
+      for (const line of output.split('\n')) {
+        expect(line.length).toBeLessThanOrEqual(cols);
+      }
+    }
+  });
+
   it('handles zero requests and zero elapsed time safely', () => {
     const output = renderDashboard(
       createProgressSnapshot({
@@ -214,5 +231,73 @@ describe('LiveDashboard lifecycle', () => {
     dash.start();
     expect(() => dash.update(createProgressSnapshot())).not.toThrow();
     expect(writeMock).toHaveBeenLastCalledWith('\x1b[?25h');
+  });
+
+  it('respects NO_COLOR and TERM=dumb by omitting ANSI color codes', () => {
+    for (const env of [{ NO_COLOR: '1' }, { TERM: 'dumb' }]) {
+      const chunks: string[] = [];
+      const ttyStream: TerminalStream = {
+        isTTY: true,
+        columns: 80,
+        write: (c) => {
+          chunks.push(c);
+          return true;
+        },
+      };
+
+      const dash = new LiveDashboard({
+        targetUrl: 'http://localhost:3000',
+        method: 'GET',
+        stream: ttyStream,
+        isCI: false,
+        env,
+      });
+
+      dash.start();
+      dash.update(createProgressSnapshot());
+      dash.stop();
+
+      const rendered = chunks[1] ?? '';
+      expect(rendered).not.toContain('\x1b[1');
+      expect(rendered).not.toContain('\x1b[32m');
+      expect(rendered).not.toContain('\x1b[31m');
+    }
+  });
+
+  it('handles terminal resize events and repeated redraws without stale lines', () => {
+    const chunks: string[] = [];
+    let resizeHandler: (() => void) | undefined;
+    const ttyStream: TerminalStream = {
+      isTTY: true,
+      columns: 80,
+      write: (c) => {
+        chunks.push(c);
+        return true;
+      },
+      on: (_ev, fn) => {
+        resizeHandler = fn;
+      },
+      off: () => {
+        resizeHandler = undefined;
+      },
+    };
+
+    const dash = new LiveDashboard({
+      targetUrl: 'http://localhost:3000',
+      method: 'GET',
+      stream: ttyStream,
+      isCI: false,
+      env: {},
+    });
+
+    dash.start();
+    dash.update(createProgressSnapshot());
+    ttyStream.columns = 40;
+    resizeHandler?.();
+    dash.stop();
+
+    // Second render should move cursor up and clear to end of screen
+    expect(chunks[2]).toContain('\x1b[');
+    expect(chunks[2]).toContain('\x1b[0J');
   });
 });

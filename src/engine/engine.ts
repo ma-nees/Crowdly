@@ -103,7 +103,10 @@ export class LoadTestEngine {
       }
     };
 
-    const progressIntervalMs = options?.progressIntervalMs ?? 500;
+    const rawInterval = options?.progressIntervalMs ?? 500;
+    const progressIntervalMs = Number.isFinite(rawInterval)
+      ? Math.min(60_000, Math.max(100, Math.floor(rawInterval)))
+      : 500;
     const progressTimer = options?.onProgress
       ? setInterval(emitProgress, progressIntervalMs)
       : undefined;

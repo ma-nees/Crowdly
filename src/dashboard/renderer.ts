@@ -7,6 +7,7 @@ import {
   formatPercent,
   formatProgressBar,
   formatRps,
+  truncateText,
 } from './formatters.js';
 
 export interface RenderOptions {
@@ -42,11 +43,11 @@ export function renderDashboard(progress: LoadTestProgress, options: RenderOptio
   const lines: string[] = [
     title,
     '',
-    `  Target: ${options.method} ${options.targetUrl}`,
+    truncateText(`  Target: ${options.method} ${options.targetUrl}`, cols),
     `  Status: ${statusText}`,
     '',
     colorize('  REQUESTS', '1', useColor),
-    `  ${'Total'.padEnd(12)}${'Successful'.padEnd(17)}Failed`,
+    truncateText(`  ${'Total'.padEnd(12)}${'Successful'.padEnd(17)}Failed`, cols),
     `  ${formatNumber(total).padEnd(12)}${colorize(formatNumber(metrics.successfulRequests).padEnd(17), '32', useColor)}${colorize(formatNumber(metrics.failedRequests), metrics.failedRequests > 0 ? '31' : '0', useColor)}`,
     '',
     colorize('  PERFORMANCE', '1', useColor),
@@ -56,15 +57,27 @@ export function renderDashboard(progress: LoadTestProgress, options: RenderOptio
     `  In-flight Requests: ${formatNumber(progress.inFlightRequests)}`,
     '',
     colorize('  LATENCY (cumulative)', '1', useColor),
-    `  Average: ${formatLatency(metrics.latency.avgMs)}   Minimum: ${formatLatency(metrics.latency.minMs)}   Maximum: ${formatLatency(metrics.latency.maxMs)}`,
-    `  P50: ${formatLatency(metrics.latency.p50Ms)}   P90: ${formatLatency(metrics.latency.p90Ms)}   P95: ${formatLatency(metrics.latency.p95Ms)}   P99: ${formatLatency(metrics.latency.p99Ms)}`,
+    truncateText(
+      `  Avg: ${formatLatency(metrics.latency.avgMs)}  Min: ${formatLatency(metrics.latency.minMs)}  Max: ${formatLatency(metrics.latency.maxMs)}`,
+      cols,
+    ),
+    truncateText(
+      `  P50: ${formatLatency(metrics.latency.p50Ms)}  P90: ${formatLatency(metrics.latency.p90Ms)}  P95: ${formatLatency(metrics.latency.p95Ms)}  P99: ${formatLatency(metrics.latency.p99Ms)}`,
+      cols,
+    ),
     '',
     colorize('  HTTP STATUS', '1', useColor),
-    `  2xx: ${formatPercent(buckets.s2xx, total)}   3xx: ${formatPercent(buckets.s3xx, total)}   4xx: ${formatPercent(buckets.s4xx, total)}   5xx: ${formatPercent(buckets.s5xx, total)}`,
+    truncateText(
+      `  2xx: ${formatPercent(buckets.s2xx, total)}  3xx: ${formatPercent(buckets.s3xx, total)}  4xx: ${formatPercent(buckets.s4xx, total)}  5xx: ${formatPercent(buckets.s5xx, total)}`,
+      cols,
+    ),
     '',
     colorize('  PROGRESS', '1', useColor),
-    `  ${formatProgressBar(progress.progress, barWidth)}`,
-    `  Elapsed: ${formatDuration(progress.elapsedMs)}   Remaining: ${formatDuration(progress.remainingMs)}`,
+    truncateText(`  ${formatProgressBar(progress.progress, barWidth)}`, cols),
+    truncateText(
+      `  Elapsed: ${formatDuration(progress.elapsedMs)}  Remaining: ${formatDuration(progress.remainingMs)}`,
+      cols,
+    ),
     '',
     colorize('  Press Ctrl+C to stop', '2', useColor),
   ];

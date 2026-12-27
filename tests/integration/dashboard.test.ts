@@ -45,4 +45,24 @@ describe('Dashboard & Engine progress integration', () => {
     expect(callCount).toBeGreaterThanOrEqual(1);
     expect(result.metrics.successfulRequests).toBeGreaterThan(0);
   });
+
+  it('clamps invalid progress intervals (0, negative, NaN) safely', async () => {
+    for (const badInterval of [0, -100, Number.NaN]) {
+      const engine = new LoadTestEngine({
+        url: baseUrl,
+        users: 2,
+        rate: 20,
+        concurrency: 2,
+        durationMs: 250,
+        maxRequests: 5,
+      });
+
+      const result = await engine.run({
+        progressIntervalMs: badInterval,
+        onProgress: () => {},
+      });
+
+      expect(result.metrics.totalRequests).toBeGreaterThan(0);
+    }
+  });
 });

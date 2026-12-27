@@ -13,4 +13,5 @@ export interface DashboardOptions {
   noProgress?: boolean;
   stream?: TerminalStream;
   isCI?: boolean;
+  env?: Record<string, string | undefined>;
 }
