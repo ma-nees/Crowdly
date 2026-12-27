@@ -1,4 +1,4 @@
-const LOCALHOST_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0']);
+const LOCALHOST_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 const SENSITIVE_HEADER_NAMES = new Set([
   'authorization',

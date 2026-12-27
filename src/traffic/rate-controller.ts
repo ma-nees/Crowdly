@@ -24,7 +24,7 @@ export class RateController {
       return this.targetRate;
     }
     const progress = Math.max(0.1, elapsed / this.rampUpMs);
-    return Math.max(0.5, this.targetRate * progress);
+    return Math.min(this.targetRate, this.targetRate * progress);
   }
 
   /**

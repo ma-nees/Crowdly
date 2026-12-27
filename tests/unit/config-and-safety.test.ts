@@ -42,9 +42,10 @@ describe('LoadTestConfigSchema', () => {
 });
 
 describe('Safety validation and redaction', () => {
-  it('identifies localhost targets', () => {
+  it('identifies localhost targets and requires authorization for 0.0.0.0', () => {
     expect(isLocalhostTarget('http://localhost:3000')).toBe(true);
     expect(isLocalhostTarget('http://127.0.0.1:8080')).toBe(true);
+    expect(isLocalhostTarget('http://0.0.0.0:3000')).toBe(false);
     expect(isLocalhostTarget('https://api.example.com')).toBe(false);
   });
 

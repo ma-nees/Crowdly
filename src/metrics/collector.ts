@@ -1,6 +1,7 @@
 import { computeLatencyStats, type LatencyStats } from './statistics.js';
 
 export type ErrorCategory =
+  | 'http_3xx'
   | 'http_4xx'
   | 'http_5xx'
   | 'timeout'

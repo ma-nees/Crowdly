@@ -42,6 +42,13 @@ describe('LoadTestEngine integration', () => {
           finish(500, JSON.stringify({ error: 'Internal Server Error' }));
           return;
         }
+        if (req.url?.startsWith('/redirect/')) {
+          const code = Number(req.url.split('/')[2]) || 302;
+          activeConnections = Math.max(0, activeConnections - 1);
+          res.writeHead(code, { Location: '/ok' });
+          res.end();
+          return;
+        }
         if (req.url === '/slow') {
           const timer = setTimeout(() => {
             finish(200, JSON.stringify({ slow: true }));
@@ -188,6 +195,43 @@ describe('LoadTestEngine integration', () => {
     expect(maxObservedConcurrency).toBeLessThanOrEqual(2);
     expect(result.metrics.totalRequests).toBeGreaterThanOrEqual(2);
     expect(result.metrics.totalRequests).toBeLessThanOrEqual(8);
+  });
+
+  it('does not follow redirects automatically and classifies 301, 302, 307, 308 explicitly', async () => {
+    for (const statusCode of [301, 302, 307, 308]) {
+      const result = await new LoadTestEngine({
+        url: `${baseUrl}/redirect/${statusCode}`,
+        users: 2,
+        rate: 20,
+        concurrency: 2,
+        durationMs: 1_000,
+        maxRequests: 2,
+      }).run();
+
+      expect(result.metrics.totalRequests).toBe(2);
+      expect(result.metrics.successfulRequests).toBe(0);
+      expect(result.metrics.failedRequests).toBe(2);
+      expect(result.metrics.statusDistribution[statusCode]).toBe(2);
+      expect(result.metrics.errorCategories.http_3xx).toBe(2);
+    }
+  });
+
+  it('bounds dispatch rate under slow responses and concurrency saturation', async () => {
+    maxObservedConcurrency = 0;
+    const result = await new LoadTestEngine({
+      url: `${baseUrl}/slow`,
+      users: 2,
+      rate: 50,
+      concurrency: 2,
+      durationMs: 650,
+      maxRequests: 50,
+      timeoutMs: 1_000,
+    }).run();
+
+    expect(maxObservedConcurrency).toBeLessThanOrEqual(2);
+    // Each /slow response takes ~300ms; with concurrency=2 over 650ms, at most ~4 requests can complete
+    expect(result.metrics.totalRequests).toBeGreaterThanOrEqual(2);
+    expect(result.metrics.totalRequests).toBeLessThanOrEqual(6);
   });
 
   it('supports graceful cancellation', async () => {

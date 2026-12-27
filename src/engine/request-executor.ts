@@ -81,11 +81,21 @@ export async function executeHttpRequest(
     const latencyMs = performance.now() - startMs;
     const statusCode = response.status;
 
-    if (statusCode >= 200 && statusCode < 400) {
+    if (statusCode >= 200 && statusCode < 300) {
       return {
         success: true,
         statusCode,
         latencyMs,
+      };
+    }
+
+    if (statusCode >= 300 && statusCode < 400) {
+      return {
+        success: false,
+        statusCode,
+        latencyMs,
+        errorCategory: 'http_3xx',
+        errorMessage: `HTTP ${statusCode} (redirect not followed)`,
       };
     }
 

@@ -63,7 +63,11 @@ export function registerTestCommand(program: Command): void {
     .command('test')
     .description('Run an HTTP load test against a target URL')
     .argument('<url>', 'Target HTTP or HTTPS URL')
-    .option('-u, --users <number>', 'Number of virtual users', String(DEFAULT_CONFIG.users))
+    .option(
+      '-u, --users <number>',
+      'Ramped concurrency ceiling (virtual user slots; not persistent sessions)',
+      String(DEFAULT_CONFIG.users),
+    )
     .option('-r, --rate <number>', 'Target requests per second (RPS)', String(DEFAULT_CONFIG.rate))
     .option(
       '-c, --concurrency <number>',
