@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import {
   HISTORY_SCHEMA_VERSION,
+  HistoryFileSchema,
   MAX_HISTORY_ENTRIES,
   type HistoryEntry,
   type HistoryFile,
@@ -17,25 +18,43 @@ export function getDefaultHistoryPath(): string {
   return path.join(homedir(), '.crowdly', 'history.json');
 }
 
+/**
+ * Reads and validates the history file.
+ * Returns an empty history if the file does not exist.
+ * Throws an actionable error if the file is corrupted, unsupported, or structurally invalid.
+ */
 export async function readHistory(historyPath = getDefaultHistoryPath()): Promise<HistoryFile> {
   if (!existsSync(historyPath)) {
     return { version: HISTORY_SCHEMA_VERSION, entries: [] };
   }
 
+  let raw: string;
   try {
-    const raw = await readFile(historyPath, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<HistoryFile>;
-    if (parsed.version !== HISTORY_SCHEMA_VERSION || !Array.isArray(parsed.entries)) {
-      return { version: HISTORY_SCHEMA_VERSION, entries: [] };
-    }
-    return {
-      version: HISTORY_SCHEMA_VERSION,
-      entries: parsed.entries,
-    };
-  } catch {
-    // Gracefully recover from corrupted history files
-    return { version: HISTORY_SCHEMA_VERSION, entries: [] };
+    raw = await readFile(historyPath, 'utf8');
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`Unable to read history file "${historyPath}": ${msg}`, { cause: err });
   }
+
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(raw);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `History file "${historyPath}" contains corrupted JSON (${msg}). Refusing to overwrite; inspect or remove the file manually.`,
+      { cause: err },
+    );
+  }
+
+  const result = HistoryFileSchema.safeParse(parsedJson);
+  if (!result.success) {
+    throw new Error(
+      `History file "${historyPath}" has an unsupported version or invalid structure. Refusing to overwrite; inspect or remove the file manually.`,
+    );
+  }
+
+  return result.data;
 }
 
 export async function appendHistoryEntry(

@@ -4,17 +4,35 @@ import { HttpMethodSchema, parseDurationMs } from './schema.js';
 
 export const CONFIG_FILE_VERSION = 1 as const;
 
-const DurationStringSchema = z.string().refine(
-  (val) => {
-    try {
-      parseDurationMs(val);
-      return true;
-    } catch {
-      return false;
-    }
-  },
-  { message: 'Invalid duration format (expected e.g. 500ms, 30s, 5m, 1h)' },
-);
+function validateDurationRange(val: string, minMs: number, maxMs: number): boolean {
+  try {
+    const ms = parseDurationMs(val);
+    return Number.isFinite(ms) && ms >= minMs && ms <= maxMs;
+  } catch {
+    return false;
+  }
+}
+
+const LoadDurationSchema = z
+  .string()
+  .refine((val) => validateDurationRange(val, 100, SAFETY_LIMITS.maxDurationMs), {
+    message: `Duration must be between 100ms and ${SAFETY_LIMITS.maxDurationMs}ms`,
+  });
+
+const RampUpDurationSchema = z
+  .string()
+  .refine((val) => validateDurationRange(val, 0, SAFETY_LIMITS.maxDurationMs), {
+    message: `Ramp-up duration must be between 0ms and ${SAFETY_LIMITS.maxDurationMs}ms`,
+  });
+
+const TimeoutDurationSchema = z
+  .string()
+  .refine(
+    (val) => validateDurationRange(val, SAFETY_LIMITS.minTimeoutMs, SAFETY_LIMITS.maxTimeoutMs),
+    {
+      message: `Timeout must be between ${SAFETY_LIMITS.minTimeoutMs}ms and ${SAFETY_LIMITS.maxTimeoutMs}ms`,
+    },
+  );
 
 export const CrowdlyConfigFileSchema = z
   .object({
@@ -41,8 +59,8 @@ export const CrowdlyConfigFileSchema = z
           .min(1)
           .max(SAFETY_LIMITS.maxConcurrency)
           .default(DEFAULT_CONFIG.concurrency),
-        duration: DurationStringSchema.default('30s'),
-        rampUp: DurationStringSchema.default('0s'),
+        duration: LoadDurationSchema.default('30s'),
+        rampUp: RampUpDurationSchema.default('0s'),
       })
       .strict()
       .default({
@@ -60,7 +78,7 @@ export const CrowdlyConfigFileSchema = z
           .min(1)
           .max(SAFETY_LIMITS.maxRequests)
           .default(DEFAULT_CONFIG.maxRequests),
-        timeout: DurationStringSchema.default('10s'),
+        timeout: TimeoutDurationSchema.default('10s'),
       })
       .strict()
       .default({
@@ -75,7 +93,11 @@ export const CrowdlyConfigFileSchema = z
       .strict()
       .default({ enabled: false }),
   })
-  .strict();
+  .strict()
+  .refine((data) => parseDurationMs(data.load.rampUp) <= parseDurationMs(data.load.duration), {
+    message: 'load.rampUp cannot exceed load.duration',
+    path: ['load', 'rampUp'],
+  });
 
 export type CrowdlyConfigFile = z.infer<typeof CrowdlyConfigFileSchema>;
 

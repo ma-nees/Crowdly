@@ -1,32 +1,35 @@
-import type { HttpMethod } from '../config/schema.js';
-import type { TerminationReason } from '../engine/engine.js';
+import { z } from 'zod';
+import { HttpMethodSchema } from '../config/schema.js';
 
 export const HISTORY_SCHEMA_VERSION = 1 as const;
 export const MAX_HISTORY_ENTRIES = 50;
 
-export interface HistoryEntry {
-  id: string;
-  timestamp: string;
-  targetUrl: string;
-  method: HttpMethod;
-  users: number;
-  rate: number;
-  concurrency: number;
-  durationMs: number;
-  rampUpMs: number;
-  maxRequests: number;
-  timeoutMs: number;
-  authorized: boolean;
-  totalRequests: number;
-  successfulRequests: number;
-  failedRequests: number;
-  elapsedMs: number;
-  terminationReason: TerminationReason;
-  reportPath?: string;
-  hadSensitiveHeaders: boolean;
-}
+export const HistoryEntrySchema = z.object({
+  id: z.string().min(1),
+  timestamp: z.string().min(1),
+  targetUrl: z.string().min(1),
+  method: HttpMethodSchema,
+  users: z.number().int().min(1),
+  rate: z.number().positive(),
+  concurrency: z.number().int().min(1),
+  durationMs: z.number().nonnegative(),
+  rampUpMs: z.number().nonnegative(),
+  maxRequests: z.number().int().min(1),
+  timeoutMs: z.number().int().min(1),
+  authorized: z.boolean(),
+  totalRequests: z.number().int().nonnegative(),
+  successfulRequests: z.number().int().nonnegative(),
+  failedRequests: z.number().int().nonnegative(),
+  elapsedMs: z.number().nonnegative(),
+  terminationReason: z.enum(['duration_reached', 'max_requests_reached', 'cancelled']),
+  reportPath: z.string().optional(),
+  hadSensitiveHeaders: z.boolean(),
+});
 
-export interface HistoryFile {
-  version: typeof HISTORY_SCHEMA_VERSION;
-  entries: HistoryEntry[];
-}
+export const HistoryFileSchema = z.object({
+  version: z.literal(HISTORY_SCHEMA_VERSION),
+  entries: z.array(HistoryEntrySchema),
+});
+
+export type HistoryEntry = z.infer<typeof HistoryEntrySchema>;
+export type HistoryFile = z.infer<typeof HistoryFileSchema>;

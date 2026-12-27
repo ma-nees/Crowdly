@@ -6,6 +6,7 @@ import { LiveDashboard } from '../dashboard/dashboard.js';
 import { LoadTestEngine, type LoadTestResult } from '../engine/engine.js';
 import { recordTestRun } from '../history/recorder.js';
 import { generateReport } from '../reports/report-generator.js';
+import { redactUrl } from '../reports/serializers.js';
 import { redactHeaders } from '../safety/validation.js';
 
 interface TestCommandOptions {
@@ -47,7 +48,7 @@ function formatResult(result: LoadTestResult): string {
   const lines = [
     '',
     '--- Crowdly Load Test Summary ---',
-    `Target:             ${config.method} ${config.url}`,
+    `Target:             ${config.method} ${redactUrl(config.url)}`,
     `Termination:        ${terminationReason}`,
     `Duration:           ${(metrics.elapsedMs / 1_000).toFixed(2)}s`,
     `Total Requests:     ${metrics.totalRequests}`,
@@ -177,15 +178,16 @@ export function registerTestCommand(program: Command): void {
           authorized,
         });
 
+        const safeUrl = redactUrl(url);
         const dashboard = new LiveDashboard({
-          targetUrl: url,
+          targetUrl: safeUrl,
           method,
           noProgress: options.progress === false,
         });
 
         const safeHeaders = redactHeaders(headers);
         if (!dashboard.isEnabled()) {
-          console.log(`Starting Crowdly load test against ${method} ${url}`);
+          console.log(`Starting Crowdly load test against ${method} ${safeUrl}`);
           if (Object.keys(safeHeaders).length > 0) {
             console.log(`Headers: ${JSON.stringify(safeHeaders)}`);
           }

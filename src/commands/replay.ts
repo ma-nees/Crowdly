@@ -1,10 +1,13 @@
+import { existsSync } from 'node:fs';
 import type { Command } from 'commander';
-import { buildReplayArgs, formatReplayCommand } from '../history/replay.js';
+import { buildReplayArgs, formatReplayCommand, getReplayReportDir } from '../history/replay.js';
 import { readHistory } from '../history/storage.js';
+import { isLocalhostTarget } from '../safety/validation.js';
 
 interface ReplayOptions {
   dryRun?: boolean;
   execute?: boolean;
+  authorized?: boolean;
 }
 
 export function registerReplayCommand(program: Command): void {
@@ -14,6 +17,11 @@ export function registerReplayCommand(program: Command): void {
     .argument('[id]', 'History entry ID (defaults to the most recent run)')
     .option('--dry-run', 'Print the reconstructed command without executing it', false)
     .option('--execute', 'Explicitly confirm execution of the reconstructed test', false)
+    .option(
+      '--authorized',
+      'Freshly confirm you own or are authorized to test a non-localhost target',
+      false,
+    )
     .action(async (id: string | undefined, options: ReplayOptions) => {
       try {
         const history = await readHistory();
@@ -39,6 +47,22 @@ export function registerReplayCommand(program: Command): void {
           );
         }
 
+        const needsAuth = !isLocalhostTarget(entry.targetUrl);
+        if (needsAuth) {
+          console.log(
+            'Note: Target is a non-localhost endpoint. Fresh authorization (--authorized) is required to execute.',
+          );
+        }
+
+        if (entry.reportPath) {
+          const reportDir = getReplayReportDir(entry.reportPath);
+          if (existsSync(reportDir)) {
+            console.log(
+              `Note: Report directory "${reportDir}" already exists and will not be overwritten automatically.`,
+            );
+          }
+        }
+
         if (options.dryRun || !options.execute) {
           if (!options.dryRun) {
             console.log('Pass --execute to run this command, or --dry-run to only preview it.');
@@ -47,6 +71,9 @@ export function registerReplayCommand(program: Command): void {
         }
 
         const args = buildReplayArgs(entry);
+        if (options.authorized) {
+          args.push('--authorized');
+        }
         await program.parseAsync(['node', 'crowdly', ...args]);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

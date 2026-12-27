@@ -41,13 +41,26 @@ describe('History storage & replay', () => {
     await rm(tempDir, { recursive: true, force: true });
   });
 
-  it('recovers gracefully from missing or corrupted history files', async () => {
+  it('throws on corrupted, unsupported, or invalid history files and refuses to overwrite', async () => {
     const missingPath = path.join(tempDir, 'missing.json');
     expect((await readHistory(missingPath)).entries).toEqual([]);
 
     const corruptPath = path.join(tempDir, 'corrupt.json');
     await writeFile(corruptPath, '{not-valid-json', 'utf8');
-    expect((await readHistory(corruptPath)).entries).toEqual([]);
+    await expect(readHistory(corruptPath)).rejects.toThrow(/corrupted JSON/);
+    await expect(appendHistoryEntry(makeEntry('new-1'), corruptPath)).rejects.toThrow(
+      /corrupted JSON/,
+    );
+    const { readFile } = await import('node:fs/promises');
+    expect(await readFile(corruptPath, 'utf8')).toBe('{not-valid-json');
+
+    const badVersionPath = path.join(tempDir, 'bad-version.json');
+    await writeFile(badVersionPath, JSON.stringify({ version: 99, entries: [] }), 'utf8');
+    await expect(readHistory(badVersionPath)).rejects.toThrow(/unsupported version/);
+
+    const badEntryPath = path.join(tempDir, 'bad-entry.json');
+    await writeFile(badEntryPath, JSON.stringify({ version: 1, entries: [{ id: 123 }] }), 'utf8');
+    await expect(readHistory(badEntryPath)).rejects.toThrow(/invalid structure/);
   });
 
   it('bounds history size to MAX_HISTORY_ENTRIES', async () => {
@@ -60,17 +73,20 @@ describe('History storage & replay', () => {
     expect(loaded.entries[0]?.id).toBe(`id-${MAX_HISTORY_ENTRIES + 4}`);
   });
 
-  it('reconstructs safe replay command without credentials', () => {
+  it('reconstructs safe replay command without --authorized and preserves quoted report path', () => {
     const cmd = formatReplayCommand(
       makeEntry('abc12345', {
         authorized: true,
         hadSensitiveHeaders: true,
+        reportPath: '/tmp/my reports/run 1/index.html',
       }),
     );
     expect(cmd).toContain('crowdly test http://localhost:3000/api');
-    expect(cmd).toContain('--authorized');
+    expect(cmd).not.toContain('--authorized');
     expect(cmd).not.toContain('Authorization');
     expect(cmd).not.toContain('--header');
     expect(cmd).not.toContain('--body');
+    expect(cmd).toContain('--report');
+    expect(cmd).toContain('my reports');
   });
 });

@@ -70,4 +70,53 @@ describe('Config file loader & validation', () => {
     expect(redacted.target.headers['Content-Type']).toBe('application/json');
     expect(redacted.target.body).toBe('[REDACTED]');
   });
+
+  it('enforces engine safety limits on duration, rampUp, and timeout', async () => {
+    const cases: Array<{ name: string; patch: Record<string, unknown> }> = [
+      {
+        name: 'duration-below-min',
+        patch: { load: { ...DEFAULT_CONFIG_FILE.load, duration: '50ms' } },
+      },
+      {
+        name: 'duration-above-max',
+        patch: { load: { ...DEFAULT_CONFIG_FILE.load, duration: '2h' } },
+      },
+      {
+        name: 'timeout-below-min',
+        patch: { limits: { ...DEFAULT_CONFIG_FILE.limits, timeout: '50ms' } },
+      },
+      {
+        name: 'timeout-above-max',
+        patch: { limits: { ...DEFAULT_CONFIG_FILE.limits, timeout: '5m' } },
+      },
+      {
+        name: 'rampup-exceeds-duration',
+        patch: { load: { ...DEFAULT_CONFIG_FILE.load, duration: '5s', rampUp: '10s' } },
+      },
+      { name: 'rampup-above-max', patch: { load: { ...DEFAULT_CONFIG_FILE.load, rampUp: '2h' } } },
+      {
+        name: 'invalid-duration',
+        patch: { load: { ...DEFAULT_CONFIG_FILE.load, duration: 'abc' } },
+      },
+    ];
+
+    for (const c of cases) {
+      const p = path.join(tempDir, `${c.name}.json`);
+      await writeFile(p, JSON.stringify({ ...DEFAULT_CONFIG_FILE, ...c.patch }), 'utf8');
+      await expect(loadConfigFile(p)).rejects.toThrow();
+    }
+
+    // Valid boundary values
+    const validPath = path.join(tempDir, 'valid-boundary.json');
+    await writeFile(
+      validPath,
+      JSON.stringify({
+        ...DEFAULT_CONFIG_FILE,
+        load: { ...DEFAULT_CONFIG_FILE.load, duration: '100ms', rampUp: '100ms' },
+        limits: { ...DEFAULT_CONFIG_FILE.limits, timeout: '100ms' },
+      }),
+      'utf8',
+    );
+    await expect(loadConfigFile(validPath)).resolves.toBeDefined();
+  });
 });
