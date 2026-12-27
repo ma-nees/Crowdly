@@ -28,7 +28,21 @@ function resolveJsonPointer(doc: Record<string, unknown>, pointer: string): unkn
 
   let current: unknown = doc;
   for (const part of parts) {
-    if (current === null || typeof current !== 'object' || !(part in current)) {
+    if (current === null || typeof current !== 'object') {
+      throw new Error(`Unresolved JSON pointer reference: "${pointer}"`);
+    }
+    if (Array.isArray(current)) {
+      if (!/^(0|[1-9]\d*)$/.test(part)) {
+        throw new Error(`Unresolved JSON pointer reference: "${pointer}"`);
+      }
+      const index = Number(part);
+      if (index >= current.length) {
+        throw new Error(`Unresolved JSON pointer reference: "${pointer}"`);
+      }
+      current = current[index];
+      continue;
+    }
+    if (!Object.hasOwn(current, part)) {
       throw new Error(`Unresolved JSON pointer reference: "${pointer}"`);
     }
     current = (current as Record<string, unknown>)[part];

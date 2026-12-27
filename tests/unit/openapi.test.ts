@@ -502,4 +502,74 @@ describe('OpenAPI inspector unit tests', () => {
       await expect(inspectOpenApiSpec(p)).rejects.toThrow(/non-empty string/);
     }
   });
+
+  it('uses own-property checks for JSON Pointer resolution and rejects prototype properties', async () => {
+    const inheritedTargets = [
+      '#/components/schemas/constructor',
+      '#/components/schemas/toString',
+      '#/components/schemas/__proto__',
+      '#/components/schemas/hasOwnProperty',
+      '#/components/schemas/valueOf',
+    ];
+
+    for (let i = 0; i < inheritedTargets.length; i += 1) {
+      const p = path.join(tempDir, `proto-ref-${i}.json`);
+      await writeFile(
+        p,
+        JSON.stringify({
+          openapi: '3.0.3',
+          info: { title: 'ProtoRef', version: '1.0' },
+          components: { schemas: {} },
+          paths: { '/a': { $ref: inheritedTargets[i] } },
+        }),
+        'utf8',
+      );
+      await expect(inspectOpenApiSpec(p)).rejects.toThrow(/Unresolved JSON pointer reference/);
+    }
+
+    // Valid array-index reference
+    const arrayRefPath = path.join(tempDir, 'array-ref.json');
+    await writeFile(
+      arrayRefPath,
+      JSON.stringify({
+        openapi: '3.0.3',
+        info: { title: 'ArrayRef', version: '1.0' },
+        components: {
+          paramLists: [{ name: 'limit', in: 'query', required: false }],
+        },
+        paths: {
+          '/items': {
+            get: {
+              parameters: [{ $ref: '#/components/paramLists/0' }],
+              responses: { '200': { description: 'OK' } },
+            },
+          },
+        },
+      }),
+      'utf8',
+    );
+    const ok = await inspectOpenApiSpec(arrayRefPath);
+    expect(ok.endpoints[0]?.parameters[0]?.name).toBe('limit');
+
+    // Out-of-bounds array index rejected
+    const oobPath = path.join(tempDir, 'array-oob.json');
+    await writeFile(
+      oobPath,
+      JSON.stringify({
+        openapi: '3.0.3',
+        info: { title: 'ArrayOob', version: '1.0' },
+        components: { paramLists: [] },
+        paths: {
+          '/items': {
+            get: {
+              parameters: [{ $ref: '#/components/paramLists/0' }],
+              responses: { '200': { description: 'OK' } },
+            },
+          },
+        },
+      }),
+      'utf8',
+    );
+    await expect(inspectOpenApiSpec(oobPath)).rejects.toThrow(/Unresolved JSON pointer reference/);
+  });
 });
