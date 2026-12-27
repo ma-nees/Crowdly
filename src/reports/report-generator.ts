@@ -61,7 +61,17 @@ export async function generateReport(
       writeFile(reportJsonPath, JSON.stringify(report, null, 2), 'utf8'),
       writeFile(
         failuresJsonPath,
-        JSON.stringify({ schemaVersion: report.schemaVersion, failures }, null, 2),
+        JSON.stringify(
+          {
+            schemaVersion: report.schemaVersion,
+            totalFailures: report.summary.failedRequests,
+            capturedRecords: failures.length,
+            omittedRecords: Math.max(0, report.summary.failedRequests - failures.length),
+            failures,
+          },
+          null,
+          2,
+        ),
         'utf8',
       ),
       writeFile(
@@ -73,6 +83,13 @@ export async function generateReport(
   } catch (err) {
     if (!dirExisted) {
       await rm(targetDir, { recursive: true, force: true }).catch(() => {});
+    } else {
+      await Promise.allSettled([
+        rm(indexHtmlPath, { force: true }),
+        rm(reportJsonPath, { force: true }),
+        rm(failuresJsonPath, { force: true }),
+        rm(timelineJsonPath, { force: true }),
+      ]);
     }
     throw err;
   }

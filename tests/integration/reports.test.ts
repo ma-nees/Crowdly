@@ -161,4 +161,43 @@ describe('HTML Report Generator integration', () => {
       logSpy.mockRestore();
     }
   });
+
+  it('sets exitCode=1 when CLI --report fails due to invalid output path', async () => {
+    const filePath = path.join(tempRoot, 'cli-bad-path.txt');
+    await writeFile(filePath, 'not-a-dir', 'utf8');
+    const prevExitCode = process.exitCode;
+    const errors: string[] = [];
+    const errSpy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      errors.push(args.map(String).join(' '));
+    });
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    try {
+      const program = createProgram();
+      await program.parseAsync([
+        'node',
+        'crowdly',
+        'test',
+        baseUrl,
+        '--users',
+        '1',
+        '--rate',
+        '10',
+        '--duration',
+        '1s',
+        '--max-requests',
+        '1',
+        '--no-progress',
+        '--report',
+        filePath,
+      ]);
+
+      expect(process.exitCode).toBe(1);
+      expect(errors.join('\n')).toContain('Failed to generate report:');
+    } finally {
+      process.exitCode = prevExitCode;
+      errSpy.mockRestore();
+      logSpy.mockRestore();
+    }
+  });
 });

@@ -88,6 +88,11 @@ export function renderHtmlReport(
       .join('')}
 
     <h2>Failure Analysis</h2>
+    ${
+      report.summary.failedRequests > failures.length
+        ? `<div class="meta" style="margin-bottom:10px;">Total failures: ${report.summary.failedRequests} | Detailed records captured: ${failures.length} | Remaining records omitted: ${report.summary.failedRequests - failures.length}</div>`
+        : ''
+    }
     <div class="filters">
       <input id="failure-search" type="search" placeholder="Search endpoint or error..." />
       <select id="failure-category">
