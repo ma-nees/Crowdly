@@ -1,9 +1,20 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 
+/**
+ * Returns true for any URI-based scheme (http:, https:, ftp:, file:, data:, s3:, etc.)
+ * or protocol-relative reference (//host/path), excluding Windows drive-letter paths.
+ */
 export function isRemoteRef(ref: string): boolean {
-  return /^(https?:|ftp:|file:|\/\/)/i.test(ref.trim());
+  const trimmed = ref.trim();
+  if (trimmed.startsWith('//')) {
+    return true;
+  }
+  if (/^[a-zA-Z]:[\\/]/.test(trimmed)) {
+    return false;
+  }
+  return /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed);
 }
 
 /**
@@ -25,10 +36,7 @@ function resolveJsonPointer(doc: Record<string, unknown>, pointer: string): unkn
   return current;
 }
 
-/**
- * Checks whether `candidatePath` stays within `baseDir` to prevent path traversal.
- */
-function assertWithinBaseDir(baseDir: string, candidatePath: string): void {
+function assertLexicalWithinBaseDir(baseDir: string, candidatePath: string): void {
   const rel = path.relative(baseDir, candidatePath);
   if (rel.startsWith('..') || path.isAbsolute(rel)) {
     throw new Error(
@@ -39,6 +47,7 @@ function assertWithinBaseDir(baseDir: string, candidatePath: string): void {
 
 export class LocalRefResolver {
   private readonly fileCache = new Map<string, Record<string, unknown>>();
+  private realBaseDir: string | null = null;
 
   constructor(
     private readonly rootDoc: Record<string, unknown>,
@@ -48,32 +57,72 @@ export class LocalRefResolver {
     this.fileCache.set(path.resolve(rootFilePath), rootDoc);
   }
 
-  private async loadLocalDoc(targetFile: string): Promise<Record<string, unknown>> {
-    const resolved = path.resolve(targetFile);
-    assertWithinBaseDir(this.baseDir, resolved);
+  private async getRealBaseDir(): Promise<string> {
+    if (this.realBaseDir === null) {
+      this.realBaseDir = await realpath(this.baseDir);
+    }
+    return this.realBaseDir;
+  }
 
-    const cached = this.fileCache.get(resolved);
-    if (cached) {
-      return cached;
+  private async assertRealPathWithinBaseDir(candidatePath: string): Promise<string> {
+    const resolved = path.resolve(candidatePath);
+    assertLexicalWithinBaseDir(this.baseDir, resolved);
+
+    const realBase = await this.getRealBaseDir();
+    let realTarget: string;
+    try {
+      realTarget = await realpath(resolved);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new Error(`Unable to resolve local $ref file "${resolved}": ${msg}`, { cause: err });
     }
 
-    const raw = await readFile(resolved, 'utf8');
-    const ext = path.extname(resolved).toLowerCase();
-    const parsed: unknown =
-      ext === '.json' ? JSON.parse(raw) : parseYaml(raw, { maxAliasCount: 50 });
+    const rel = path.relative(realBase, realTarget);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) {
+      throw new Error(
+        `Unsafe local $ref symlink/path escape detected: "${resolved}" resolves outside base directory "${realBase}".`,
+      );
+    }
+
+    return realTarget;
+  }
+
+  private async loadLocalDoc(targetFile: string): Promise<{
+    realPath: string;
+    doc: Record<string, unknown>;
+  }> {
+    const realPath = await this.assertRealPathWithinBaseDir(targetFile);
+
+    const cached = this.fileCache.get(realPath);
+    if (cached) {
+      return { realPath, doc: cached };
+    }
+
+    const raw = await readFile(realPath, 'utf8');
+    const ext = path.extname(realPath).toLowerCase();
+    let parsed: unknown;
+    try {
+      parsed = ext === '.json' ? JSON.parse(raw) : parseYaml(raw, { maxAliasCount: 50 });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new Error(`Failed to parse referenced OpenAPI file "${realPath}": ${msg}`, {
+        cause: err,
+      });
+    }
 
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error(`Referenced file "${resolved}" does not contain a valid OpenAPI object.`);
+      throw new Error(`Referenced file "${realPath}" does not contain a valid OpenAPI object.`);
     }
 
     const doc = parsed as Record<string, unknown>;
-    this.fileCache.set(resolved, doc);
-    return doc;
+    this.fileCache.set(realPath, doc);
+    return { realPath, doc };
   }
 
   /**
-   * Resolves local `$ref` objects safely, rejecting remote refs and path traversal,
-   * and guarding against circular references.
+   * Resolves local `$ref` objects safely, rejecting remote URI schemes, protocol-relative URLs,
+   * lexical path traversal, and symlink escapes outside the base directory, while guarding
+   * against circular references.
    */
   async resolve<T = unknown>(
     value: T,
@@ -91,7 +140,7 @@ export class LocalRefResolver {
 
     if (isRemoteRef(ref)) {
       throw new Error(
-        `Remote $ref "${ref}" is not supported. Crowdly only resolves local specification references.`,
+        `Remote or unsupported URI $ref "${ref}" is not allowed. Crowdly only resolves local specification references.`,
       );
     }
 
@@ -99,9 +148,17 @@ export class LocalRefResolver {
     const filePart = hashIndex === -1 ? ref : ref.slice(0, hashIndex);
     const pointerPart = hashIndex === -1 ? '' : ref.slice(hashIndex);
 
-    const targetFile =
-      filePart.length > 0 ? path.resolve(path.dirname(currentFile), filePart) : currentFile;
-    assertWithinBaseDir(this.baseDir, targetFile);
+    let targetFile = path.resolve(currentFile);
+    let targetDoc = this.fileCache.get(path.resolve(currentFile)) ?? this.rootDoc;
+
+    if (filePart.length > 0) {
+      const candidate = path.resolve(path.dirname(currentFile), filePart);
+      const loaded = await this.loadLocalDoc(candidate);
+      targetFile = loaded.realPath;
+      targetDoc = loaded.doc;
+    } else {
+      assertLexicalWithinBaseDir(this.baseDir, targetFile);
+    }
 
     const refKey = `${targetFile}${pointerPart}`;
     if (visited.has(refKey)) {
@@ -111,10 +168,6 @@ export class LocalRefResolver {
     const nextVisited = new Set(visited);
     nextVisited.add(refKey);
 
-    const targetDoc =
-      filePart.length > 0
-        ? await this.loadLocalDoc(targetFile)
-        : (this.fileCache.get(path.resolve(currentFile)) ?? this.rootDoc);
     const resolvedValue =
       pointerPart.length > 1 ? resolveJsonPointer(targetDoc, pointerPart) : targetDoc;
 

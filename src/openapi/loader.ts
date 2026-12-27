@@ -79,5 +79,20 @@ export async function loadOpenApiSpec(specPath: string): Promise<LoadedOpenApiSp
     throw new Error('OpenAPI specification is missing a valid "info" object.');
   }
 
+  const infoObj = info as Record<string, unknown>;
+  if (typeof infoObj.title !== 'string' || infoObj.title.trim().length === 0) {
+    throw new Error('OpenAPI specification "info.title" must be a non-empty string.');
+  }
+  if (typeof infoObj.version !== 'string' || infoObj.version.trim().length === 0) {
+    throw new Error('OpenAPI specification "info.version" must be a non-empty string.');
+  }
+
+  if (
+    doc.paths !== undefined &&
+    (doc.paths === null || typeof doc.paths !== 'object' || Array.isArray(doc.paths))
+  ) {
+    throw new Error('OpenAPI specification "paths" must be an object when provided.');
+  }
+
   return { filePath: resolvedPath, baseDir, document: doc };
 }

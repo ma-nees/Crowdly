@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -71,7 +71,7 @@ describe('OpenAPI inspector unit tests', () => {
       }),
       'utf8',
     );
-    await expect(inspectOpenApiSpec(remoteRefPath)).rejects.toThrow(/Remote \$ref/);
+    await expect(inspectOpenApiSpec(remoteRefPath)).rejects.toThrow(/Remote or unsupported URI/);
 
     const traversalPath = path.join(tempDir, 'traversal.json');
     await writeFile(
@@ -121,5 +121,130 @@ describe('OpenAPI inspector unit tests', () => {
     const result = await inspectOpenApiSpec(emptyPath);
     expect(result.totalEndpoints).toBe(0);
     expect(result.warnings.some((w) => w.includes('no "paths"'))).toBe(true);
+  });
+
+  it('resolves external local JSON/YAML refs including nested cross-file refs', async () => {
+    const subDir = path.join(tempDir, 'external-refs');
+    await mkdir(path.join(subDir, 'nested'), { recursive: true });
+
+    await writeFile(
+      path.join(subDir, 'nested', 'params.yaml'),
+      'limit:\n  name: limit\n  in: query\n  required: false\n',
+      'utf8',
+    );
+    await writeFile(
+      path.join(subDir, 'items.json'),
+      JSON.stringify({
+        get: {
+          operationId: 'listItems',
+          summary: 'List items',
+          parameters: [{ $ref: './nested/params.yaml#/limit' }],
+          responses: { '200': { description: 'OK' } },
+        },
+      }),
+      'utf8',
+    );
+    const rootPath = path.join(subDir, 'root.yaml');
+    await writeFile(
+      rootPath,
+      'openapi: 3.1.0\ninfo:\n  title: ExternalRefAPI\n  version: 1.0.0\npaths:\n  /items:\n    $ref: ./items.json\n',
+      'utf8',
+    );
+
+    const result = await inspectOpenApiSpec(rootPath);
+    expect(result.totalEndpoints).toBe(1);
+    expect(result.endpoints[0]?.parameters[0]?.name).toBe('limit');
+  });
+
+  it('rejects arbitrary URI schemes, protocol-relative refs, absolute outside paths, and malformed external files', async () => {
+    const badRefs = [
+      'data:application/json,{}',
+      'ftp://example.com/spec.yaml',
+      'file:///etc/passwd',
+      's3://bucket/spec.json',
+      '//evil.example.com/path.yaml',
+    ];
+    for (let i = 0; i < badRefs.length; i += 1) {
+      const p = path.join(tempDir, `uri-ref-${i}.json`);
+      await writeFile(
+        p,
+        JSON.stringify({
+          openapi: '3.0.3',
+          info: { title: 'BadUri', version: '1.0' },
+          paths: { '/a': { $ref: badRefs[i] } },
+        }),
+        'utf8',
+      );
+      await expect(inspectOpenApiSpec(p)).rejects.toThrow(/Remote or unsupported URI/);
+    }
+
+    const outsideFile = path.join(tmpdir(), 'crowdly-outside-secret.json');
+    await writeFile(outsideFile, '{}', 'utf8');
+    try {
+      const absRefPath = path.join(tempDir, 'abs-outside.json');
+      await writeFile(
+        absRefPath,
+        JSON.stringify({
+          openapi: '3.0.3',
+          info: { title: 'AbsOutside', version: '1.0' },
+          paths: { '/a': { $ref: outsideFile } },
+        }),
+        'utf8',
+      );
+      await expect(inspectOpenApiSpec(absRefPath)).rejects.toThrow(/path traversal/);
+    } finally {
+      await rm(outsideFile, { force: true });
+    }
+
+    const malformedExtDir = path.join(tempDir, 'malformed-ext');
+    await mkdir(malformedExtDir, { recursive: true });
+    await writeFile(path.join(malformedExtDir, 'broken.json'), '{bad-json', 'utf8');
+    const rootBadExt = path.join(malformedExtDir, 'root.json');
+    await writeFile(
+      rootBadExt,
+      JSON.stringify({
+        openapi: '3.0.3',
+        info: { title: 'BadExt', version: '1.0' },
+        paths: { '/a': { $ref: './broken.json' } },
+      }),
+      'utf8',
+    );
+    await expect(inspectOpenApiSpec(rootBadExt)).rejects.toThrow(/Failed to parse referenced/);
+  });
+
+  it('prevents symlink escapes outside the spec directory when symlinks are supported', async () => {
+    const outsideDir = await mkdtemp(path.join(tmpdir(), 'crowdly-symlink-outside-'));
+    const specDir = await mkdtemp(path.join(tmpdir(), 'crowdly-symlink-spec-'));
+    const outsideTarget = path.join(outsideDir, 'secret.json');
+    const linkPath = path.join(specDir, 'escape.json');
+    await writeFile(outsideTarget, JSON.stringify({ get: { responses: { '200': {} } } }), 'utf8');
+
+    try {
+      await symlink(outsideTarget, linkPath);
+    } catch (err) {
+      await rm(outsideDir, { recursive: true, force: true });
+      await rm(specDir, { recursive: true, force: true });
+      if ((err as NodeJS.ErrnoException).code === 'EPERM') {
+        return; // Symlink creation requires elevated privileges on this Windows host
+      }
+      throw err;
+    }
+
+    try {
+      const rootPath = path.join(specDir, 'root.json');
+      await writeFile(
+        rootPath,
+        JSON.stringify({
+          openapi: '3.0.3',
+          info: { title: 'SymlinkEscape', version: '1.0' },
+          paths: { '/a': { $ref: './escape.json' } },
+        }),
+        'utf8',
+      );
+      await expect(inspectOpenApiSpec(rootPath)).rejects.toThrow(/symlink\/path escape/);
+    } finally {
+      await rm(outsideDir, { recursive: true, force: true });
+      await rm(specDir, { recursive: true, force: true });
+    }
   });
 });
