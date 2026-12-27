@@ -1,0 +1,65 @@
+export function safeNumber(value: number, fallback = 0): number {
+  return Number.isFinite(value) ? value : fallback;
+}
+
+export function formatDuration(ms: number): string {
+  const safeMs = Math.max(0, safeNumber(ms));
+  const totalSeconds = Math.floor(safeMs / 1_000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+export function formatNumber(value: number): string {
+  return Math.round(safeNumber(value)).toLocaleString('en-US');
+}
+
+export function formatRps(rps: number): string {
+  return safeNumber(rps).toFixed(1);
+}
+
+export function formatLatency(ms: number): string {
+  return `${Math.round(safeNumber(ms))}ms`;
+}
+
+export function formatPercent(part: number, total: number): string {
+  const safeTotal = safeNumber(total);
+  if (safeTotal <= 0) {
+    return '0%';
+  }
+  const pct = (safeNumber(part) / safeTotal) * 100;
+  return `${pct.toFixed(1)}%`;
+}
+
+export function formatProgressBar(progress: number, width = 30): string {
+  const clamped = Math.min(1, Math.max(0, safeNumber(progress)));
+  const safeWidth = Math.max(10, width);
+  const filled = Math.round(clamped * safeWidth);
+  const empty = safeWidth - filled;
+  const pct = Math.round(clamped * 100);
+  return `[${'='.repeat(filled)}${'-'.repeat(empty)}] ${pct}%`;
+}
+
+export interface StatusBuckets {
+  s2xx: number;
+  s3xx: number;
+  s4xx: number;
+  s5xx: number;
+}
+
+export function computeStatusBuckets(statusDistribution: Record<number, number>): StatusBuckets {
+  const buckets: StatusBuckets = { s2xx: 0, s3xx: 0, s4xx: 0, s5xx: 0 };
+  for (const [codeStr, count] of Object.entries(statusDistribution)) {
+    const code = Number(codeStr);
+    if (code >= 200 && code < 300) {
+      buckets.s2xx += count;
+    } else if (code >= 300 && code < 400) {
+      buckets.s3xx += count;
+    } else if (code >= 400 && code < 500) {
+      buckets.s4xx += count;
+    } else if (code >= 500 && code < 600) {
+      buckets.s5xx += count;
+    }
+  }
+  return buckets;
+}

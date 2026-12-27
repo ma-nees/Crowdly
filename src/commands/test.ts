@@ -1,6 +1,7 @@
 import type { Command } from 'commander';
 import { DEFAULT_CONFIG } from '../config/defaults.js';
 import { HttpMethodSchema, parseDurationMs } from '../config/schema.js';
+import { LiveDashboard } from '../dashboard/dashboard.js';
 import { LoadTestEngine, type LoadTestResult } from '../engine/engine.js';
 import { redactHeaders } from '../safety/validation.js';
 
@@ -16,6 +17,7 @@ interface TestCommandOptions {
   header?: string[];
   body?: string;
   authorized?: boolean;
+  progress?: boolean;
 }
 
 function parseHeaders(rawHeaders: string[] | undefined): Record<string, string> {
@@ -90,6 +92,7 @@ export function registerTestCommand(program: Command): void {
       'Confirm you own or are authorized to test a non-localhost target',
       false,
     )
+    .option('--no-progress', 'Disable the live terminal dashboard')
     .action(async (url: string, options: TestCommandOptions) => {
       try {
         const headers = parseHeaders(options.header);
@@ -119,22 +122,38 @@ export function registerTestCommand(program: Command): void {
           authorized: Boolean(options.authorized),
         });
 
+        const dashboard = new LiveDashboard({
+          targetUrl: url,
+          method,
+          noProgress: options.progress === false,
+        });
+
         const safeHeaders = redactHeaders(headers);
-        console.log(`Starting Crowdly load test against ${method} ${url}`);
-        if (Object.keys(safeHeaders).length > 0) {
-          console.log(`Headers: ${JSON.stringify(safeHeaders)}`);
+        if (!dashboard.isEnabled()) {
+          console.log(`Starting Crowdly load test against ${method} ${url}`);
+          if (Object.keys(safeHeaders).length > 0) {
+            console.log(`Headers: ${JSON.stringify(safeHeaders)}`);
+          }
         }
 
         const onSigInt = () => {
-          console.log('\nStopping load test gracefully...');
+          if (!dashboard.isEnabled()) {
+            console.log('\nStopping load test gracefully...');
+          }
           engine.stop();
         };
         process.once('SIGINT', onSigInt);
 
+        dashboard.start();
         try {
-          const result = await engine.run();
+          const result = await engine.run({
+            onProgress: (progress) => dashboard.update(progress),
+            progressIntervalMs: 500,
+          });
+          dashboard.stop();
           console.log(formatResult(result));
         } finally {
+          dashboard.stop();
           process.removeListener('SIGINT', onSigInt);
         }
       } catch (error) {

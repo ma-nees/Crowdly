@@ -6,6 +6,23 @@ import { executeHttpRequest } from './request-executor.js';
 
 export type TerminationReason = 'duration_reached' | 'max_requests_reached' | 'cancelled';
 
+export interface LoadTestProgress {
+  elapsedMs: number;
+  remainingMs: number;
+  progress: number;
+  targetRps: number;
+  achievedRps: number;
+  activeUsers: number;
+  inFlightRequests: number;
+  status: 'RUNNING' | 'STOPPING';
+  metrics: MetricsSummary;
+}
+
+export interface RunOptions {
+  onProgress?: (progress: LoadTestProgress) => void;
+  progressIntervalMs?: number;
+}
+
 export interface LoadTestResult {
   config: LoadTestConfig;
   terminationReason: TerminationReason;
@@ -41,7 +58,7 @@ export class LoadTestEngine {
   /**
    * Runs the load test until duration expires, maxRequests is reached, or stop() is called.
    */
-  async run(): Promise<LoadTestResult> {
+  async run(options?: RunOptions): Promise<LoadTestResult> {
     const collector = new MetricsCollector();
     const startTimeMs = performance.now();
     const rateController = new RateController(this.config.rate, this.config.rampUpMs, startTimeMs);
@@ -56,6 +73,40 @@ export class LoadTestEngine {
     let scheduledCount = 0;
     let inFlightCount = 0;
     const inFlightPromises = new Set<Promise<void>>();
+
+    const emitProgress = () => {
+      if (!options?.onProgress) {
+        return;
+      }
+      const nowMs = performance.now();
+      const elapsedMs = Math.max(0, nowMs - startTimeMs);
+      const remainingMs = Math.max(0, this.config.durationMs - elapsedMs);
+      const timeProgress = Math.min(1, elapsedMs / this.config.durationMs);
+      const countProgress = Math.min(1, scheduledCount / this.config.maxRequests);
+      const progress = Math.max(timeProgress, countProgress);
+      const summary = collector.summarize(elapsedMs);
+
+      try {
+        options.onProgress({
+          elapsedMs,
+          remainingMs,
+          progress,
+          targetRps: this.config.rate,
+          achievedRps: summary.requestsPerSecond,
+          activeUsers: rateController.getCurrentActiveUsers(this.config.users, nowMs),
+          inFlightRequests: inFlightCount,
+          status: this.abortController.signal.aborted ? 'STOPPING' : 'RUNNING',
+          metrics: summary,
+        });
+      } catch {
+        // Never allow progress/dashboard listener errors to crash the HTTP engine
+      }
+    };
+
+    const progressIntervalMs = options?.progressIntervalMs ?? 500;
+    const progressTimer = options?.onProgress
+      ? setInterval(emitProgress, progressIntervalMs)
+      : undefined;
 
     const waitForConcurrencySlot = async (): Promise<boolean> => {
       while (!this.abortController.signal.aborted) {
@@ -111,8 +162,12 @@ export class LoadTestEngine {
 
       // Wait for all active in-flight requests to settle or abort cleanly
       await Promise.allSettled(inFlightPromises);
+      emitProgress();
     } finally {
       clearTimeout(durationTimer);
+      if (progressTimer !== undefined) {
+        clearInterval(progressTimer);
+      }
     }
 
     const elapsedMs = performance.now() - startTimeMs;

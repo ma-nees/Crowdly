@@ -1,5 +1,11 @@
 export { createProgram } from './cli/program.js';
-export { LoadTestEngine, type LoadTestResult, type TerminationReason } from './engine/engine.js';
+export {
+  LoadTestEngine,
+  type LoadTestProgress,
+  type LoadTestResult,
+  type RunOptions,
+  type TerminationReason,
+} from './engine/engine.js';
 export {
   LoadTestConfigSchema,
   HttpMethodSchema,

@@ -14,6 +14,8 @@ export class RateController {
 
   /**
    * Returns the effective target RPS at the given timestamp, accounting for ramp-up.
+   * Starts at 10% of `targetRate` at t=0 (to avoid division-by-zero in interval scheduling)
+   * and ramps linearly up to 100% of `targetRate` at `rampUpMs`.
    */
   getCurrentTargetRate(nowMs: number): number {
     if (this.rampUpMs <= 0) {
