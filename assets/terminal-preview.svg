@@ -31,6 +31,6 @@
     <text x="0" y="346" fill="#F8FAFC" font-weight="700">  HTTP STATUS</text>
     <text x="0" y="366" fill="#CBD5E1">  2xx: 99.5%  3xx: 0.0%  4xx: 0.2%  5xx: 0.3%</text>
 
-    <text x="0" y="394" fill="#64748B">  [█████████████████████████░░░░░] 83.3%  ·  Elapsed: 25.0s  Remaining: 5.0s  ·  Press Ctrl+C to stop</text>
+    <text x="0" y="394" fill="#64748B">  [â–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–‘â–‘â–‘â–‘â–‘] 83.3%  Â·  Elapsed: 25.0s  Remaining: 5.0s  Â·  Press Ctrl+C to stop</text>
   </g>
 </svg>

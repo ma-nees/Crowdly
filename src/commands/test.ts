@@ -1,7 +1,7 @@
 import type { Command } from 'commander';
 import { DEFAULT_CONFIG } from '../config/defaults.js';
 import { loadConfigFile } from '../config/loader.js';
-import { HttpMethodSchema, parseDurationMs } from '../config/schema.js';
+import { HttpMethodSchema, TestModeSchema, parseDurationMs } from '../config/schema.js';
 import { LiveDashboard } from '../dashboard/dashboard.js';
 import { LoadTestEngine, type LoadTestResult } from '../engine/engine.js';
 import { recordTestRun } from '../history/recorder.js';
@@ -24,6 +24,9 @@ interface TestCommandOptions {
   concurrency?: string;
   duration?: string;
   rampUp?: string;
+  rampDown?: string;
+  mode?: string;
+  concurrent?: boolean;
   maxRequests?: string;
   timeout?: string;
   method?: string;
@@ -122,6 +125,13 @@ export function registerTestCommand(program: Command): void {
     )
     .option('-d, --duration <duration>', 'Test duration (e.g. 30s, 5m)', '10s')
     .option('--ramp-up <duration>', 'Ramp-up duration (e.g. 10s)', '0s')
+    .option('--ramp-down <duration>', 'Ramp-down duration (e.g. 5s)', '0s')
+    .option('--mode <mode>', 'Traffic mode (normal, stress, spike, custom)', 'normal')
+    .option(
+      '--concurrent',
+      'Execute selected OpenAPI operations concurrently in one weighted pool',
+      false,
+    )
     .option(
       '-n, --max-requests <number>',
       'Maximum total requests',
@@ -206,6 +216,22 @@ export function registerTestCommand(program: Command): void {
               ? (options.rampUp ?? '0s')
               : (cfg?.load.rampUp ?? options.rampUp ?? '0s'),
           );
+          const rampDownMs = parseDurationMs(
+            isCli('rampDown')
+              ? (options.rampDown ?? '0s')
+              : (cfg?.load.rampDown ?? options.rampDown ?? '0s'),
+          );
+          const mode = TestModeSchema.parse(
+            (isCli('mode')
+              ? (options.mode ?? 'normal')
+              : (cfg?.load.mode ?? options.mode ?? 'normal')
+            ).toLowerCase(),
+          );
+          const stages = cfg?.load.stages?.map((s) => ({
+            durationMs: parseDurationMs(s.duration),
+            targetRps: s.targetRps,
+            targetUsers: s.targetUsers,
+          }));
           const maxRequests = isCli('maxRequests')
             ? Number(options.maxRequests)
             : (cfg?.limits.maxRequests ??
@@ -222,42 +248,51 @@ export function registerTestCommand(program: Command): void {
           let cancelled = false;
           const runStartedAt = new Date();
           const executed: Array<{ operation: PlannedOperation; result: LoadTestResult }> = [];
-          for (const op of plan.selected) {
-            if (cancelled) {
-              break;
-            }
-            const safeOpUrl = redactUrl(op.url, op.sensitiveQueryParams);
+          if (options.concurrent && plan.selected.length > 1) {
+            const firstOp = plan.selected[0]!;
+            const allSensitiveParams = plan.selected.flatMap((o) => o.sensitiveQueryParams ?? []);
             const engine = new LoadTestEngine({
-              url: op.url,
-              method: op.method,
-              headers: op.headers,
-              body: op.body,
+              url: firstOp.url,
+              method: firstOp.method,
+              headers: firstOp.headers,
+              body: firstOp.body,
               users,
               rate,
               concurrency,
               durationMs,
               rampUpMs,
+              rampDownMs,
+              mode,
+              stages,
+              endpoints: plan.selected.map((op) => ({
+                url: op.url,
+                method: op.method,
+                headers: op.headers,
+                body: op.body,
+                weight: 1,
+                sensitiveQueryParams: op.sensitiveQueryParams,
+              })),
               maxRequests,
               timeoutMs,
               authorized,
             });
             const dashboard = new LiveDashboard({
-              targetUrl: safeOpUrl,
-              method: op.method,
+              targetUrl: `${redactUrl(plan.baseUrl)} (${plan.selected.length} endpoints)`,
+              method: firstOp.method,
               noProgress: options.progress === false,
             });
-
             const onSigInt = () => {
               cancelled = true;
               if (!dashboard.isEnabled()) {
-                console.log('\nStopping OpenAPI load test gracefully...');
+                console.log('\nStopping concurrent OpenAPI load test gracefully...');
               }
               engine.stop();
             };
             process.once('SIGINT', onSigInt);
-
             if (!dashboard.isEnabled()) {
-              console.log(`\nStarting Crowdly load test against ${op.method} ${safeOpUrl}`);
+              console.log(
+                `\nStarting Crowdly concurrent load test across ${plan.selected.length} OpenAPI operations`,
+              );
             }
             dashboard.start();
             let result: LoadTestResult;
@@ -265,14 +300,77 @@ export function registerTestCommand(program: Command): void {
               result = await engine.run({
                 onProgress: (progress) => dashboard.update(progress),
                 progressIntervalMs: 500,
-                sensitiveQueryParams: op.sensitiveQueryParams,
+                sensitiveQueryParams: allSensitiveParams,
               });
             } finally {
               dashboard.stop();
               process.removeListener('SIGINT', onSigInt);
             }
-            console.log(formatResult({ ...result, config: { ...result.config, url: safeOpUrl } }));
-            executed.push({ operation: op, result });
+            console.log(
+              formatResult({
+                ...result,
+                config: { ...result.config, url: redactUrl(plan.baseUrl) },
+              }),
+            );
+            executed.push({ operation: firstOp, result });
+          } else {
+            for (const op of plan.selected) {
+              if (cancelled) {
+                break;
+              }
+              const safeOpUrl = redactUrl(op.url, op.sensitiveQueryParams);
+              const engine = new LoadTestEngine({
+                url: op.url,
+                method: op.method,
+                headers: op.headers,
+                body: op.body,
+                users,
+                rate,
+                concurrency,
+                durationMs,
+                rampUpMs,
+                rampDownMs,
+                mode,
+                stages,
+                maxRequests,
+                timeoutMs,
+                authorized,
+              });
+              const dashboard = new LiveDashboard({
+                targetUrl: safeOpUrl,
+                method: op.method,
+                noProgress: options.progress === false,
+              });
+
+              const onSigInt = () => {
+                cancelled = true;
+                if (!dashboard.isEnabled()) {
+                  console.log('\nStopping OpenAPI load test gracefully...');
+                }
+                engine.stop();
+              };
+              process.once('SIGINT', onSigInt);
+
+              if (!dashboard.isEnabled()) {
+                console.log(`\nStarting Crowdly load test against ${op.method} ${safeOpUrl}`);
+              }
+              dashboard.start();
+              let result: LoadTestResult;
+              try {
+                result = await engine.run({
+                  onProgress: (progress) => dashboard.update(progress),
+                  progressIntervalMs: 500,
+                  sensitiveQueryParams: op.sensitiveQueryParams,
+                });
+              } finally {
+                dashboard.stop();
+                process.removeListener('SIGINT', onSigInt);
+              }
+              console.log(
+                formatResult({ ...result, config: { ...result.config, url: safeOpUrl } }),
+              );
+              executed.push({ operation: op, result });
+            }
           }
 
           const runEndedAt = new Date();
@@ -364,6 +462,29 @@ export function registerTestCommand(program: Command): void {
         const rampUpMs = parseDurationMs(
           isCli('rampUp') ? (options.rampUp ?? '0s') : (cfg?.load.rampUp ?? options.rampUp ?? '0s'),
         );
+        const rampDownMs = parseDurationMs(
+          isCli('rampDown')
+            ? (options.rampDown ?? '0s')
+            : (cfg?.load.rampDown ?? options.rampDown ?? '0s'),
+        );
+        const mode = TestModeSchema.parse(
+          (isCli('mode')
+            ? (options.mode ?? 'normal')
+            : (cfg?.load.mode ?? options.mode ?? 'normal')
+          ).toLowerCase(),
+        );
+        const stages = cfg?.load.stages?.map((s) => ({
+          durationMs: parseDurationMs(s.duration),
+          targetRps: s.targetRps,
+          targetUsers: s.targetUsers,
+        }));
+        const endpoints = cfg?.endpoints?.map((ep) => ({
+          url: ep.url,
+          method: ep.method,
+          headers: ep.headers,
+          body: ep.body === null ? undefined : ep.body,
+          weight: ep.weight,
+        }));
         const maxRequests = isCli('maxRequests')
           ? Number(options.maxRequests)
           : (cfg?.limits.maxRequests ?? Number(options.maxRequests ?? DEFAULT_CONFIG.maxRequests));
@@ -386,6 +507,10 @@ export function registerTestCommand(program: Command): void {
           concurrency,
           durationMs,
           rampUpMs,
+          rampDownMs,
+          mode,
+          stages,
+          endpoints,
           maxRequests,
           timeoutMs,
           authorized,

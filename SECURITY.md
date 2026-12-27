@@ -2,24 +2,35 @@
 
 ## Supported Versions
 
-| Version | Supported                                  |
-| ------- | ------------------------------------------ |
-| `0.2.x` | Yes                                        |
-| `0.1.x` | Security fixes only via upgrade to `0.2.x` |
+| Version | Status      | Notes                                    |
+| ------- | ----------- | ---------------------------------------- |
+| `0.2.x` | Supported   | Active bug and security fixes            |
+| `0.1.x` | End-of-life | Upgrade to `0.2.x` for security coverage |
+
+---
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability in Crowdly—such as secret leakage in reports/history/logs, OpenAPI `$ref` path traversal, or safety-control bypasses—please **do not** open a public GitHub issue with exploit details.
+If you discover a security vulnerability in Crowdly—such as secret leakage in reports, history, or terminal logs; OpenAPI `$ref` path traversal; HTML report XSS; or safety-control bypasses—**do not** open a public GitHub issue with exploit details.
 
-Instead, report it privately to the repository maintainer via GitHub Security Advisories (`https://github.com/ma-nees/Crowdly/security/advisories/new`) or direct maintainer contact, including:
+Instead, report it privately via [GitHub Security Advisories](https://github.com/ma-nees/Crowdly/security/advisories/new) or direct maintainer contact.
 
-- A clear description of the vulnerability and affected files.
+Please include:
+
+- A clear description of the vulnerability and the affected file(s) or module(s).
 - Minimal reproduction steps or proof-of-concept input.
-- Potential impact (e.g., credential disclosure, filesystem traversal, XSS).
+- Expected vs. actual behavior and potential security impact.
 
-## Security Design Principles in Crowdly
+Maintainers aim to acknowledge private reports promptly and coordinate remediation and disclosure before public release.
 
-- **Authorization gate:** Non-localhost targets require explicit `--authorized` (or `target.authorized: true`).
-- **Hard safety caps:** `SAFETY_LIMITS` in `src/config/defaults.ts` cap users, RPS, concurrency, duration, request count, and timeouts.
-- **OpenAPI isolation:** Remote specs and remote `$ref` URIs are rejected; local `$ref` paths are validated both lexically and via `realpath` against symlink escapes.
-- **Secret redaction:** Credentials in URLs, headers, error messages, terminal output, reports, and history are automatically redacted and never replayed.
+---
+
+## Security Architecture Summary
+
+Crowdly enforces several defense-in-depth controls by design (see [docs/safety.md](docs/safety.md) for full details):
+
+- **Target authorization gate:** Only `localhost`, `127.0.0.1`, `::1`, and `[::1]` are permitted without explicit `--authorized` (or `target.authorized: true`). Non-HTTP/HTTPS schemes are rejected.
+- **Hard safety caps:** `SAFETY_LIMITS` in `src/config/defaults.ts` bounds users, RPS, concurrency, duration, request count, and timeouts in both CLI and config files.
+- **OpenAPI isolation:** Remote specs and remote `$ref` URIs are rejected. Local `$ref` targets are verified lexically and via `realpath()` to prevent symlink traversal, and JSON Pointers use `Object.hasOwn()`.
+- **Secret redaction:** Credentials in URLs, headers, error messages, terminal output, reports, and `~/.crowdly/history.json` are redacted automatically and never replayed.
+- **XSS-safe offline reports:** HTML reports escape untrusted strings via `escapeHtml()` and embed JSON safely via `safeJsonForHtml()`.

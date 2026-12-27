@@ -137,10 +137,13 @@ export const LoadTestConfigSchema = z
     message: 'Ramp-up + ramp-down duration cannot exceed total test duration',
     path: ['rampDownMs'],
   })
-  .refine((data) => data.mode !== 'custom' || (data.stages !== undefined && data.stages.length > 0), {
-    message: 'Custom mode requires at least one traffic stage',
-    path: ['stages'],
-  })
+  .refine(
+    (data) => data.mode !== 'custom' || (data.stages !== undefined && data.stages.length > 0),
+    {
+      message: 'Custom mode requires at least one traffic stage',
+      path: ['stages'],
+    },
+  )
   .refine(
     (data) => {
       if (!data.stages || data.stages.length === 0) return true;

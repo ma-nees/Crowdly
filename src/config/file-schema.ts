@@ -159,11 +159,13 @@ export const DEFAULT_CONFIG_FILE: CrowdlyConfigFile = {
     authorized: false,
   },
   load: {
+    mode: 'normal',
     users: 10,
     rps: 10,
     concurrency: 10,
     duration: '30s',
     rampUp: '5s',
+    rampDown: '0s',
   },
   limits: {
     maxRequests: 1000,

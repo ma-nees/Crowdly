@@ -250,4 +250,79 @@ describe('LoadTestEngine integration', () => {
     expect(result.terminationReason).toBe('cancelled');
     expect(result.metrics.elapsedMs).toBeLessThan(1_000);
   });
+
+  it('executes weighted endpoints concurrently according to configured distribution', async () => {
+    const result = await new LoadTestEngine({
+      url: `${baseUrl}/ok`,
+      users: 4,
+      rate: 200,
+      concurrency: 4,
+      durationMs: 2_000,
+      maxRequests: 8,
+      endpoints: [
+        { url: `${baseUrl}/ok`, method: 'GET', headers: {}, weight: 3 },
+        { url: `${baseUrl}/not-found`, method: 'GET', headers: {}, weight: 1 },
+      ],
+    }).run();
+
+    expect(result.metrics.totalRequests).toBe(8);
+    expect(result.metrics.statusDistribution[200]).toBe(6);
+    expect(result.metrics.statusDistribution[404]).toBe(2);
+  });
+
+  it('rejects non-localhost weighted endpoints without authorized=true', () => {
+    expect(
+      () =>
+        new LoadTestEngine({
+          url: `${baseUrl}/ok`,
+          endpoints: [{ url: 'https://api.example.com/health', method: 'GET', weight: 1 }],
+        }),
+    ).toThrow(/--authorized/);
+  });
+
+  it('runs custom mode stages, records stage transitions, and supports cancellation during transitions', async () => {
+    const engine = new LoadTestEngine({
+      url: `${baseUrl}/ok`,
+      mode: 'custom',
+      users: 4,
+      rate: 40,
+      concurrency: 4,
+      maxRequests: 500,
+      stages: [
+        { durationMs: 120, targetRps: 30, targetUsers: 2 },
+        { durationMs: 2_000, targetRps: 60, targetUsers: 4 },
+      ],
+    });
+
+    setTimeout(() => engine.stop(), 260);
+    const result = await engine.run();
+
+    expect(result.terminationReason).toBe('cancelled');
+    expect(result.timeline.some((ev) => ev.event === 'Stage 2 started')).toBe(true);
+    expect(result.metrics.totalRequests).toBeGreaterThanOrEqual(2);
+  });
+
+  it('executes stress and spike modes cleanly', async () => {
+    const stressResult = await new LoadTestEngine({
+      url: `${baseUrl}/ok`,
+      mode: 'stress',
+      users: 4,
+      rate: 100,
+      concurrency: 4,
+      durationMs: 250,
+      maxRequests: 12,
+    }).run();
+    expect(stressResult.metrics.totalRequests).toBeGreaterThanOrEqual(1);
+
+    const spikeResult = await new LoadTestEngine({
+      url: `${baseUrl}/ok`,
+      mode: 'spike',
+      users: 4,
+      rate: 100,
+      concurrency: 4,
+      durationMs: 250,
+      maxRequests: 12,
+    }).run();
+    expect(spikeResult.metrics.totalRequests).toBeGreaterThanOrEqual(1);
+  });
 });

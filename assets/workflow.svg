@@ -10,7 +10,7 @@
   <!-- Step 1 -->
   <g transform="translate(32, 62)">
     <rect width="184" height="120" rx="10" fill="#141B26" stroke="#2B374B"/>
-    <text x="14" y="26" font-family="ui-monospace, monospace" font-size="11" fill="#60A5FA">01 · CONFIGURE</text>
+    <text x="14" y="26" font-family="ui-monospace, monospace" font-size="11" fill="#60A5FA">01 Â· CONFIGURE</text>
     <text x="14" y="50" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#F8FAFC">Target &amp; Load</text>
     <text x="14" y="74" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">CLI flags, --config,</text>
     <text x="14" y="92" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">or --spec openapi.yaml</text>
@@ -20,7 +20,7 @@
   <!-- Step 2 -->
   <g transform="translate(248, 62)">
     <rect width="184" height="120" rx="10" fill="#141B26" stroke="#2B374B"/>
-    <text x="14" y="26" font-family="ui-monospace, monospace" font-size="11" fill="#FBBF24">02 · VALIDATE</text>
+    <text x="14" y="26" font-family="ui-monospace, monospace" font-size="11" fill="#FBBF24">02 Â· VALIDATE</text>
     <text x="14" y="50" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#F8FAFC">Safety &amp; Auth</text>
     <text x="14" y="74" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">Zod limits, local $ref,</text>
     <text x="14" y="92" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">--authorized gate</text>
@@ -30,9 +30,9 @@
   <!-- Step 3 -->
   <g transform="translate(464, 62)">
     <rect width="184" height="120" rx="10" fill="#141B26" stroke="#3B82F6"/>
-    <text x="14" y="26" font-family="ui-monospace, monospace" font-size="11" fill="#93C5FD">03 · EXECUTE</text>
+    <text x="14" y="26" font-family="ui-monospace, monospace" font-size="11" fill="#93C5FD">03 Â· EXECUTE</text>
     <text x="14" y="50" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#F8FAFC">Traffic Engine</text>
-    <text x="14" y="74" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">RPS pacing, VU ramp-up,</text>
+    <text x="14" y="74" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">Modes, weighted pool,</text>
     <text x="14" y="92" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">bounded concurrency</text>
   </g>
   <line x1="652" y1="122" x2="676" y2="122" stroke="#60A5FA" stroke-width="1.5" marker-end="url(#wfArrow)"/>
@@ -40,7 +40,7 @@
   <!-- Step 4 -->
   <g transform="translate(680, 62)">
     <rect width="184" height="120" rx="10" fill="#141B26" stroke="#2B374B"/>
-    <text x="14" y="26" font-family="ui-monospace, monospace" font-size="11" fill="#34D399">04 · MONITOR</text>
+    <text x="14" y="26" font-family="ui-monospace, monospace" font-size="11" fill="#34D399">04 Â· MONITOR</text>
     <text x="14" y="50" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#F8FAFC">Live Metrics</text>
     <text x="14" y="74" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">Live terminal UI,</text>
     <text x="14" y="92" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">status &amp; latency stats</text>
@@ -50,7 +50,7 @@
   <!-- Step 5 -->
   <g transform="translate(896, 62)">
     <rect width="172" height="120" rx="10" fill="#141B26" stroke="#10B981" stroke-opacity="0.6"/>
-    <text x="14" y="26" font-family="ui-monospace, monospace" font-size="11" fill="#34D399">05 · REPORT</text>
+    <text x="14" y="26" font-family="ui-monospace, monospace" font-size="11" fill="#34D399">05 Â· REPORT</text>
     <text x="14" y="50" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#F8FAFC">Offline Artifacts</text>
     <text x="14" y="74" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">HTML + JSON exports,</text>
     <text x="14" y="92" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">redacted run history</text>

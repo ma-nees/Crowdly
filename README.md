@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/crowdly-banner.svg" alt="Crowdly — HTTP Load Testing & OpenAPI Performance CLI" width="100%" />
+<img src="assets/crowdly-banner.svg" alt="Crowdly — HTTP Load Testing &amp; OpenAPI Performance CLI" width="100%" />
 
 <br />
 
@@ -18,16 +18,17 @@
 </p>
 
 <p>
-  A developer-focused HTTP load testing and OpenAPI performance analysis CLI for local and authorized deployed APIs — with live terminal telemetry, transactional offline HTML/JSON reports, reusable configs, and strict secret redaction.
+  A developer-focused HTTP load testing and OpenAPI performance-analysis CLI for local and authorized deployed APIs — with explicit traffic shaping, live terminal telemetry, transactional offline HTML/JSON reports, and strict secret redaction.
 </p>
 
 <p>
-  <a href="#quick-start">Quick Start</a> ·
+  <a href="docs/getting-started.md">Getting Started</a> ·
   <a href="docs/cli-reference.md">CLI Reference</a> ·
+  <a href="docs/traffic-modes.md">Traffic Modes</a> ·
   <a href="docs/openapi.md">OpenAPI Guide</a> ·
   <a href="docs/reports.md">HTML Reports</a> ·
   <a href="docs/safety.md">Safety &amp; Redaction</a> ·
-  <a href="V1.0-ROADMAP.md">Roadmap</a>
+  <a href="docs/index.md">All Docs</a>
 </p>
 
 </div>
@@ -36,24 +37,24 @@
 
 ## Why Crowdly?
 
-Most load-testing tools either require heavy external runtimes or dump raw numbers into stdout without helping you inspect failures. Crowdly gives Node.js and API engineers a **zero-bloat, single-CLI workflow** from specification discovery to offline shareable reports:
+Most load-testing tools either require heavy external runtimes or dump raw summary numbers into stdout without helping you inspect failures. Crowdly gives Node.js and API engineers a **single-CLI, zero-bloat workflow** from OpenAPI discovery to offline shareable reports:
 
-- **Honest traffic semantics:** Virtual users (`--users`), target RPS (`--rate`), and connection concurrency (`--concurrency`) are independent, explicitly modeled controls.
-- **OpenAPI-first testing:** Inspect local OpenAPI 3.0.x / 3.1.x JSON or YAML specs and execute load tests directly from them without hand-writing every URL.
-- **Built-in safety & redaction:** Non-localhost targets require `--authorized`, redirects are never auto-followed, remote `$ref` URIs are blocked, and secrets are redacted across terminal, history, HTML, and JSON outputs.
-- **Self-contained offline reports:** Generate a clean `file://`-ready HTML report plus structured `report.json`, `failures.json`, and `timeline.json` with zero CDN or network dependencies.
+- **Explicit traffic semantics:** Virtual users (`--users`), target RPS (`--rate`), and connection concurrency (`--concurrency`) are independent controls, scheduled across `normal`, `stress`, `spike`, and `custom` stage profiles with configurable `--ramp-up` and `--ramp-down`.
+- **OpenAPI-first testing:** Inspect local OpenAPI 3.0.x / 3.1.x JSON or YAML specifications and run load tests directly from them—either sequentially per operation or concurrently across a weighted pool (`--concurrent`).
+- **Built-in safety and redaction:** Non-localhost targets require `--authorized`, redirects are never auto-followed (`redirect: 'manual'`), remote `$ref` URIs are blocked, and secrets are redacted across terminal output, history, HTML, and JSON artifacts.
+- **Self-contained offline reports:** Generate a `file://`-ready `index.html` report alongside structured `report.json`, `failures.json`, and `timeline.json` with zero CDN or network dependencies.
 
 ---
 
 ## How Crowdly Works
 
 <p align="center">
-  <img src="assets/workflow.svg" alt="Crowdly End-to-End Workflow" width="100%" />
+  <img src="assets/workflow.svg" alt="Crowdly End-to-End Testing Workflow" width="100%" />
 </p>
 
 1. **Configure:** Supply a target URL, a reusable `crowdly.config.json`, or a local OpenAPI `--spec` file.
 2. **Validate:** Zod schemas enforce `SAFETY_LIMITS`; `validateTargetSafety()` verifies HTTP/HTTPS and `--authorized` for non-localhost endpoints.
-3. **Execute:** `LoadTestEngine` coordinates a bounded worker pool (`min(activeUsers, concurrency)`) paced by `RateController`.
+3. **Execute:** `LoadTestEngine` coordinates a bounded worker pool (`min(activeUsers, concurrency)`) paced by `RateController` and `WeightedEndpointSelector`.
 4. **Monitor:** `LiveDashboard` renders live RPS, latency percentiles, status buckets, and progress in the terminal.
 5. **Report:** `generateReport()` writes offline HTML and JSON artifacts transactionally, and `recordTestRun()` stores a secret-free entry in `~/.crowdly/history.json`.
 
@@ -65,13 +66,13 @@ Most load-testing tools either require heavy external runtimes or dump raw numbe
   <img src="assets/architecture.svg" alt="Crowdly Modular Architecture" width="100%" />
 </p>
 
-Crowdly separates input parsing, safety validation, traffic scheduling, HTTP execution, metrics aggregation, terminal rendering, and report generation into independent ESM modules. See [docs/architecture.md](docs/architecture.md) for module details and programmatic TypeScript exports.
+Crowdly separates input parsing, safety validation, traffic scheduling, HTTP execution, metrics aggregation, terminal rendering, and report generation into independent ESM modules. See [docs/architecture.md](docs/architecture.md) for module responsibilities, data flow, and programmatic TypeScript exports.
 
 ---
 
 ## Installation
 
-**Requirements:** Node.js `>= 20.0.0`
+**Prerequisites:** Node.js `>= 20.0.0` and `npm`.
 
 ```bash
 git clone https://github.com/ma-nees/Crowdly.git
@@ -80,12 +81,15 @@ npm install
 npm run build
 ```
 
-Run via the built CLI:
+Verify the built CLI:
 
 ```bash
 node dist/cli/index.js --help
 node dist/cli/index.js --version
 ```
+
+> [!TIP]
+> You can also link the binary globally during local development with `npm link` to invoke `crowdly` directly instead of `node dist/cli/index.js`.
 
 ---
 
@@ -101,7 +105,18 @@ node dist/cli/index.js test http://localhost:3000/api/health \
   --report ./crowdly-reports/health-check
 ```
 
-### 2. Use a reusable configuration file
+### 2. Run a stepped stress or spike test
+
+```bash
+node dist/cli/index.js test http://localhost:3000/api/orders \
+  --mode stress \
+  --users 40 \
+  --rate 50 \
+  --duration 60s \
+  --ramp-down 10s
+```
+
+### 3. Use a reusable configuration file
 
 ```bash
 node dist/cli/index.js init
@@ -109,12 +124,14 @@ node dist/cli/index.js config validate crowdly.config.json
 node dist/cli/index.js test --config crowdly.config.json --rate 25
 ```
 
-### 3. Inspect and load-test an OpenAPI specification
+### 4. Inspect and load-test an OpenAPI specification
 
 ```bash
 node dist/cli/index.js openapi inspect ./openapi.yaml
-node dist/cli/index.js test --spec ./openapi.yaml --tag users --param limit=10 --report
+node dist/cli/index.js test --spec ./openapi.yaml --tag users --param limit=10 --concurrent --report
 ```
+
+For a complete walkthrough, see [docs/getting-started.md](docs/getting-started.md).
 
 ---
 
@@ -130,19 +147,19 @@ Crowdly renders a real-time, flicker-free terminal dashboard that handles narrow
 
 ## Offline HTML & JSON Reports
 
-Passing `--report [dir]` generates four synchronized files (`index.html`, `report.json`, `failures.json`, `timeline.json`) using a transactional temporary-directory write and backup-and-replace strategy:
+Passing `--report [dir]` generates four synchronized files (`index.html`, `report.json`, `failures.json`, `timeline.json`) using a transactional temporary-directory write and backup-and-restore strategy:
 
 <p align="center">
   <img src="assets/report-preview.svg" alt="Crowdly Offline HTML Report Preview" width="92%" />
 </p>
 
-- **Zero external dependencies:** Opens directly via `file://` with dark/light theme support and one-click JSON export.
-- **Combined OpenAPI reports:** Multi-operation `--spec` runs include an **Operations Breakdown**, **Skipped Operations**, and an explicit **Execution Mode: Sequential** disclosure.
+- **Zero external dependencies:** Opens directly via `file://` with dark/light theme support and one-click `report.json` export.
+- **Combined OpenAPI reports:** Multi-operation sequential `--spec` runs include an **Operations Breakdown**, **Skipped Operations**, and an explicit **Execution Mode: Sequential** disclosure.
 - **Failure investigation:** Filter captured failures by search query, error category (`http_3xx`, `http_4xx`, `http_5xx`, `timeout`, `connection_refused`, `dns_error`, `tls_error`), or HTTP status code.
 
 ---
 
-## CLI Commands & Capabilities
+## CLI Commands
 
 | Command                           | Purpose                                                        | Documentation                                            |
 | --------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------- |
@@ -157,7 +174,7 @@ Supported HTTP methods: `GET`, `POST`, `PUT`, `PATCH`, `DELETE` (with custom hea
 
 ---
 
-## Safety Mechanisms & Known Limitations
+## Safety Guardrails & Known Limitations
 
 Crowdly enforces strict guardrails by default ([docs/safety.md](docs/safety.md)):
 
@@ -169,36 +186,26 @@ Crowdly enforces strict guardrails by default ([docs/safety.md](docs/safety.md))
 ### Known Limitations
 
 - **Latency sample retention:** Exact latency percentiles (`avg`, `p50`, `p90`, `p95`, `p99`) retain per-request latency samples in memory, so memory usage increases with total requests. Failure (`1,000` captured / `500` HTML table rows) and timeline (`500` events) limits are separate.
-- **Sequential OpenAPI execution:** Multi-operation `--spec` runs execute operations sequentially rather than concurrently.
-- **Lifecycle timeline:** `timeline.json` records start and finish lifecycle events rather than periodic time-series samples.
-- **Shared timeout:** Connection timeout shares `timeoutMs` via Node's native `fetch` `AbortSignal`.
+- **Sequential default for OpenAPI:** Multi-operation `--spec` runs execute sequentially by default unless `--concurrent` is passed.
+- **Lifecycle & stage timeline:** `timeline.json` records start, stage transition, and finish events rather than periodic time-series metric buckets.
+- **Shared timeout:** Connection and response timeout share `timeoutMs` via Node's native `fetch` `AbortSignal`.
 
 ---
 
-## Project Structure
+## Documentation Map
 
-```text
-crowdly/
-├── assets/                 # SVG branding, architecture, and preview visuals
-├── docs/                   # Detailed CLI, config, OpenAPI, safety, and report guides
-├── src/
-│   ├── cli/                # Commander program and entrypoint
-│   ├── commands/           # init, test, config, history, replay, openapi
-│   ├── config/             # Defaults, SAFETY_LIMITS, Zod schemas, loader
-│   ├── dashboard/          # ANSI-safe terminal dashboard and formatters
-│   ├── engine/             # LoadTestEngine and HTTP request executor
-│   ├── history/            # History storage, recorder, and cross-shell replay
-│   ├── metrics/            # MetricsCollector and nearest-rank percentiles
-│   ├── openapi/            # Loader, validator, LocalRefResolver, inspector, planner
-│   ├── reports/            # Combined results, insights, serializers, transactional HTML/JSON
-│   ├── safety/             # Target safety validation and header redaction
-│   └── traffic/            # RateController (RPS pacing and VU ramp-up)
-├── tests/                  # Unit and integration test suites (Vitest)
-├── CHANGELOG.md
-├── CONTRIBUTING.md
-├── SECURITY.md
-└── V1.0-ROADMAP.md
-```
+| Guide                                      | Audience              | Summary                                                                      |
+| ------------------------------------------ | --------------------- | ---------------------------------------------------------------------------- |
+| [Documentation Index](docs/index.md)       | All users             | Complete navigation map across guides and references                         |
+| [Getting Started](docs/getting-started.md) | New users             | Installation, first load test, reading metrics, and opening HTML reports     |
+| [Traffic Modes](docs/traffic-modes.md)     | Performance engineers | `normal`, `stress`, `spike`, `custom` stages, ramp curves, and weights       |
+| [CLI Reference](docs/cli-reference.md)     | All users             | All commands, flags, defaults, and shell examples                            |
+| [Configuration](docs/configuration.md)     | Teams & CI            | `crowdly.config.json` schema, `endpoints[]`, `stages[]`, and `SAFETY_LIMITS` |
+| [OpenAPI Support](docs/openapi.md)         | API engineers         | Spec validation, filtering, server precedence, auth schemes, and `$ref`      |
+| [HTML & JSON Reports](docs/reports.md)     | QA & SREs             | Offline report artifacts, transactional writes, and data caps                |
+| [Safety & Redaction](docs/safety.md)       | Security & platform   | Target gates, `LocalRefResolver`, and secret redaction rules                 |
+| [Architecture](docs/architecture.md)       | Contributors          | Module boundaries, execution lifecycle, and TypeScript API exports           |
+| [Troubleshooting](docs/troubleshooting.md) | All users             | Common errors, exit codes, OpenAPI failures, and Windows shell quoting       |
 
 ---
 
@@ -218,7 +225,7 @@ All pull requests are verified on GitHub Actions across `ubuntu-latest`, `window
 
 ## Roadmap, Contributing & License
 
-- **Roadmap:** See [V1.0-ROADMAP.md](V1.0-ROADMAP.md) for the v1.0.0 feature audit and phased plan (stress/spike modes, time-series charts, breaking-point detection, stateful workflows, and CI threshold gates).
+- **Roadmap:** See [V1.0-ROADMAP.md](V1.0-ROADMAP.md) for the v1.0.0 feature audit and phased plan.
 - **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 - **Security & Support:** See [SECURITY.md](SECURITY.md) and [SUPPORT.md](SUPPORT.md).
 - **License:** [MIT](LICENSE) — Maintained by [ma-nees](https://github.com/ma-nees/Crowdly).

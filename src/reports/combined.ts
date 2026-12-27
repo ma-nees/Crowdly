@@ -140,6 +140,8 @@ export function combineOpenApiResults(
           concurrency: 1,
           durationMs: 1_000,
           rampUpMs: 0,
+          rampDownMs: 0,
+          mode: 'normal',
           maxRequests: 1,
           timeoutMs: 1_000,
           authorized: false,

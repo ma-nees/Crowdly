@@ -9,11 +9,22 @@ export {
 export {
   LoadTestConfigSchema,
   HttpMethodSchema,
+  TestModeSchema,
+  TrafficStageSchema,
+  WeightedEndpointSchema,
   parseDurationMs,
   type LoadTestConfig,
   type LoadTestInput,
   type HttpMethod,
+  type TestMode,
+  type WeightedEndpoint,
 } from './config/schema.js';
+export {
+  RateController,
+  type RateControllerOptions,
+  type TrafficStage,
+} from './traffic/rate-controller.js';
+export { WeightedEndpointSelector } from './traffic/weighted-selector.js';
 export {
   MetricsCollector,
   type MetricsSummary,

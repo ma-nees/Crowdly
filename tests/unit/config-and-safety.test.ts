@@ -79,4 +79,41 @@ describe('Safety validation and redaction', () => {
     expect(redacted['X-API-Key']).toBe('[REDACTED]');
     expect(redacted['Content-Type']).toBe('application/json');
   });
+
+  it('validates mode, rampDownMs, stages, and safety limits in LoadTestConfigSchema', () => {
+    expect(() =>
+      LoadTestConfigSchema.parse({
+        url: 'http://localhost:3000',
+        durationMs: 1_000,
+        rampUpMs: 600,
+        rampDownMs: 600,
+      }),
+    ).toThrow(/Ramp-up \+ ramp-down/);
+
+    expect(() =>
+      LoadTestConfigSchema.parse({
+        url: 'http://localhost:3000',
+        mode: 'custom',
+      }),
+    ).toThrow(/Custom mode requires at least one traffic stage/);
+
+    expect(() =>
+      LoadTestConfigSchema.parse({
+        url: 'http://localhost:3000',
+        mode: 'custom',
+        stages: [{ durationMs: 500, targetRps: 99_999 }],
+      }),
+    ).toThrow();
+
+    const validCustom = LoadTestConfigSchema.parse({
+      url: 'http://localhost:3000',
+      mode: 'custom',
+      stages: [
+        { durationMs: 500, targetRps: 10, targetUsers: 2 },
+        { durationMs: 500, targetRps: 20, targetUsers: 4 },
+      ],
+    });
+    expect(validCustom.mode).toBe('custom');
+    expect(validCustom.stages).toHaveLength(2);
+  });
 });

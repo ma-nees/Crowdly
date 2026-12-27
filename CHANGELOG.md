@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Stage-aware traffic modes (`--mode normal|stress|spike|custom`) and `--ramp-down` scheduling in `RateController`, `LoadTestConfigSchema`, and `CrowdlyConfigFileSchema`.
+- Custom multi-stage traffic profiles via `load.stages` in `crowdly.config.json`.
+- Weighted multi-endpoint traffic distribution via `WeightedEndpointSelector` (smooth weighted round-robin), `endpoints[]` in configuration files, and `--concurrent` execution for OpenAPI `--spec` runs.
+- Stage transition events recorded in `timeline.json`.
+
+### Changed
+
+- Updated `RateController` ramp-up and ramp-down minimum rate floor to `5%` (`0.05`) of target RPS to prevent division-by-zero intervals while preserving smooth scaling.
+
 ## [0.2.0] - 2026-12-28
 
 ### Added

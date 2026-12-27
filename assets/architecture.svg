@@ -38,8 +38,8 @@
   <g transform="translate(308, 214)">
     <rect width="210" height="86" rx="10" fill="#151C28" stroke="#2B374B"/>
     <text x="16" y="26" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#60A5FA">Traffic Pacing</text>
-    <text x="16" y="48" font-family="ui-monospace, monospace" font-size="11.5" fill="#CBD5E1">src/traffic/rate-controller.ts</text>
-    <text x="16" y="68" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">Target RPS &amp; VU ramp-up</text>
+    <text x="16" y="48" font-family="ui-monospace, monospace" font-size="11.5" fill="#CBD5E1">src/traffic/*.ts</text>
+    <text x="16" y="68" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">Modes, stages &amp; weighted pool</text>
   </g>
 
   <!-- Column 3: Engine & Metrics -->

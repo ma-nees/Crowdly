@@ -13,7 +13,7 @@
   <!-- Report Header -->
   <g transform="translate(28, 56)">
     <text x="0" y="18" font-family="Inter, sans-serif" font-size="18" font-weight="700" fill="#F8FAFC">Crowdly Load Test Report</text>
-    <text x="0" y="38" font-family="ui-monospace, monospace" font-size="11.5" fill="#94A3B8">Target: GET http://127.0.0.1:3000/items?InternalAccessKey=%5BREDACTED%5D&amp;page=3  ·  Mode: Sequential</text>
+    <text x="0" y="38" font-family="ui-monospace, monospace" font-size="11.5" fill="#94A3B8">Target: GET http://127.0.0.1:3000/items?InternalAccessKey=%5BREDACTED%5D&amp;page=3  Â·  Mode: Sequential</text>
 
     <!-- Summary Cards -->
     <g transform="translate(0, 56)">
@@ -47,7 +47,7 @@
     <!-- Failure Investigation Panel -->
     <g transform="translate(0, 284)">
       <rect width="904" height="132" rx="8" fill="#131924" stroke="#242C3D"/>
-      <text x="16" y="24" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#E2E8F0">Failure Records (captured: 6 · omitted: 0 · displayed: 6)</text>
+      <text x="16" y="24" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#E2E8F0">Failure Records (captured: 6 Â· omitted: 0 Â· displayed: 6)</text>
       <rect x="16" y="36" width="240" height="24" rx="4" fill="#0B0E14" stroke="#263042"/>
       <text x="24" y="52" font-family="Inter, sans-serif" font-size="11" fill="#64748B">Search endpoint or error...</text>
       <text x="16" y="82" font-family="ui-monospace, monospace" font-size="11" fill="#64748B">METHOD   ENDPOINT          STATUS   CATEGORY    MESSAGE</text>
