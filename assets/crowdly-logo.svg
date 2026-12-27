@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="Crowdly Logo">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#131924"/>
+      <stop offset="100%" stop-color="#0B0E14"/>
+    </linearGradient>
+    <linearGradient id="topFace" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="leftFace" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="rightFace" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#283548"/>
+      <stop offset="100%" stop-color="#172030"/>
+    </linearGradient>
+  </defs>
+  <rect width="120" height="120" rx="24" fill="url(#bg)" stroke="#242C3D" stroke-width="2"/>
+  <!-- Isometric Base Cube -->
+  <polygon points="60,22 94,41 60,60 26,41" fill="url(#topFace)"/>
+  <polygon points="26,41 60,60 60,96 26,77" fill="url(#leftFace)" stroke="#334155" stroke-width="1"/>
+  <polygon points="94,41 60,60 60,96 94,77" fill="url(#rightFace)" stroke="#334155" stroke-width="1"/>
+  <!-- Traffic Pulse Bars on Right Face -->
+  <rect x="68" y="64" width="4" height="16" rx="1.5" fill="#60A5FA"/>
+  <rect x="76" y="57" width="4" height="20" rx="1.5" fill="#3B82F6"/>
+  <rect x="84" y="51" width="4" height="22" rx="1.5" fill="#10B981"/>
+  <!-- Top Isometric Highlight -->
+  <polyline points="26,41 60,60 94,41" fill="none" stroke="#93C5FD" stroke-width="1.4" stroke-opacity="0.7"/>
+</svg>

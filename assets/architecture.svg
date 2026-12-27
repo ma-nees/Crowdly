@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 420" width="1100" height="420" role="img" aria-label="Crowdly Architecture">
+  <defs>
+    <linearGradient id="archBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B0E14"/>
+      <stop offset="100%" stop-color="#111622"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#60A5FA"/>
+    </marker>
+  </defs>
+  <rect width="1100" height="420" rx="14" fill="url(#archBg)" stroke="#232B3B" stroke-width="1.5"/>
+  <text x="36" y="38" font-family="Inter, Segoe UI, sans-serif" font-size="15" font-weight="700" fill="#E2E8F0">CROWDLY MODULAR ARCHITECTURE</text>
+  <text x="36" y="58" font-family="ui-monospace, monospace" font-size="12" fill="#64748B">Strict separation between input validation, safety gating, traffic execution, metrics, and reporting</text>
+
+  <!-- Column 1: Inputs -->
+  <g transform="translate(36, 90)">
+    <rect width="220" height="86" rx="10" fill="#151C28" stroke="#2B374B"/>
+    <text x="16" y="26" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#60A5FA">CLI &amp; Config</text>
+    <text x="16" y="48" font-family="ui-monospace, monospace" font-size="11.5" fill="#CBD5E1">src/commands/*.ts</text>
+    <text x="16" y="68" font-family="ui-monospace, monospace" font-size="11.5" fill="#94A3B8">crowdly.config.json (Zod)</text>
+  </g>
+  <g transform="translate(36, 204)">
+    <rect width="220" height="96" rx="10" fill="#151C28" stroke="#2B374B"/>
+    <text x="16" y="26" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#60A5FA">OpenAPI Intelligence</text>
+    <text x="16" y="48" font-family="ui-monospace, monospace" font-size="11.5" fill="#CBD5E1">src/openapi/*.ts</text>
+    <text x="16" y="68" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">Local $ref, 3.0/3.1 validator,</text>
+    <text x="16" y="84" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">Auth &amp; server precedence</text>
+  </g>
+
+  <!-- Column 2: Safety & Pacing -->
+  <g transform="translate(308, 90)">
+    <rect width="210" height="96" rx="10" fill="#161D2B" stroke="#F59E0B" stroke-opacity="0.5"/>
+    <text x="16" y="26" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#FBBF24">Safety &amp; Limits</text>
+    <text x="16" y="48" font-family="ui-monospace, monospace" font-size="11.5" fill="#CBD5E1">src/safety/validation.ts</text>
+    <text x="16" y="68" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">HTTP/S only, --authorized,</text>
+    <text x="16" y="84" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">SAFETY_LIMITS &amp; redaction</text>
+  </g>
+  <g transform="translate(308, 214)">
+    <rect width="210" height="86" rx="10" fill="#151C28" stroke="#2B374B"/>
+    <text x="16" y="26" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#60A5FA">Traffic Pacing</text>
+    <text x="16" y="48" font-family="ui-monospace, monospace" font-size="11.5" fill="#CBD5E1">src/traffic/rate-controller.ts</text>
+    <text x="16" y="68" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">Target RPS &amp; VU ramp-up</text>
+  </g>
+
+  <!-- Column 3: Engine & Metrics -->
+  <g transform="translate(570, 90)">
+    <rect width="220" height="106" rx="10" fill="#172030" stroke="#3B82F6"/>
+    <text x="16" y="26" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#93C5FD">LoadTestEngine</text>
+    <text x="16" y="48" font-family="ui-monospace, monospace" font-size="11.5" fill="#CBD5E1">src/engine/engine.ts</text>
+    <text x="16" y="68" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">Bounded worker pool,</text>
+    <text x="16" y="84" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">manual redirects, SIGINT</text>
+  </g>
+  <g transform="translate(570, 218)">
+    <rect width="220" height="82" rx="10" fill="#151C28" stroke="#2B374B"/>
+    <text x="16" y="26" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#10B981">MetricsCollector</text>
+    <text x="16" y="48" font-family="ui-monospace, monospace" font-size="11.5" fill="#CBD5E1">src/metrics/*.ts</text>
+    <text x="16" y="66" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">P50/P90/P95/P99 &amp; statuses</text>
+  </g>
+
+  <!-- Column 4: Outputs -->
+  <g transform="translate(842, 74)">
+    <rect width="222" height="78" rx="10" fill="#151C28" stroke="#2B374B"/>
+    <text x="16" y="24" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#E2E8F0">LiveDashboard</text>
+    <text x="16" y="44" font-family="ui-monospace, monospace" font-size="11" fill="#CBD5E1">src/dashboard/*.ts</text>
+    <text x="16" y="62" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">ANSI-safe, NO_COLOR, resize</text>
+  </g>
+  <g transform="translate(842, 168)">
+    <rect width="222" height="94" rx="10" fill="#151C28" stroke="#10B981" stroke-opacity="0.5"/>
+    <text x="16" y="24" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#34D399">Transactional Reports</text>
+    <text x="16" y="44" font-family="ui-monospace, monospace" font-size="11" fill="#CBD5E1">src/reports/*.ts</text>
+    <text x="16" y="62" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">index.html, report.json,</text>
+    <text x="16" y="78" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">failures.json, timeline.json</text>
+  </g>
+  <g transform="translate(842, 278)">
+    <rect width="222" height="76" rx="10" fill="#151C28" stroke="#2B374B"/>
+    <text x="16" y="24" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#E2E8F0">History &amp; Replay</text>
+    <text x="16" y="44" font-family="ui-monospace, monospace" font-size="11" fill="#CBD5E1">src/history/*.ts</text>
+    <text x="16" y="62" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">POSIX / PowerShell / CMD</text>
+  </g>
+
+  <!-- Connectors -->
+  <line x1="256" y1="133" x2="306" y2="133" stroke="#60A5FA" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="256" y1="252" x2="306" y2="252" stroke="#60A5FA" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="518" y1="138" x2="568" y2="138" stroke="#60A5FA" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="518" y1="252" x2="568" y2="170" stroke="#60A5FA" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="680" y1="196" x2="680" y2="216" stroke="#60A5FA" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="790" y1="120" x2="840" y2="112" stroke="#60A5FA" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="790" y1="252" x2="840" y2="216" stroke="#60A5FA" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="790" y1="274" x2="840" y2="312" stroke="#60A5FA" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <text x="36" y="392" font-family="ui-monospace, monospace" font-size="11" fill="#64748B">Note: Multi-operation OpenAPI --spec runs execute selected operations sequentially and aggregate results via combineOpenApiResults().</text>
+</svg>

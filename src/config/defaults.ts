@@ -7,9 +7,11 @@ export const DEFAULT_CONFIG = {
   concurrency: 10,
   durationMs: 10_000,
   rampUpMs: 0,
+  rampDownMs: 0,
   maxRequests: 10_000,
   timeoutMs: 10_000,
   method: 'GET' as const,
+  mode: 'normal' as const,
   authorized: false,
 } as const;
 

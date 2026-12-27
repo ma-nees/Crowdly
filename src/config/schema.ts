@@ -4,6 +4,41 @@ import { DEFAULT_CONFIG, SAFETY_LIMITS } from './defaults.js';
 export const HttpMethodSchema = z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
 export type HttpMethod = z.infer<typeof HttpMethodSchema>;
 
+export const TestModeSchema = z.enum(['normal', 'stress', 'spike', 'custom']);
+export type TestMode = z.infer<typeof TestModeSchema>;
+
+export const TrafficStageSchema = z.object({
+  durationMs: z
+    .number()
+    .int()
+    .min(100, 'Stage duration must be at least 100ms')
+    .max(
+      SAFETY_LIMITS.maxDurationMs,
+      `Stage duration cannot exceed ${SAFETY_LIMITS.maxDurationMs}ms`,
+    ),
+  targetRps: z
+    .number()
+    .positive('Stage targetRps must be greater than 0')
+    .max(SAFETY_LIMITS.maxRate, `Stage targetRps cannot exceed ${SAFETY_LIMITS.maxRate} RPS`),
+  targetUsers: z
+    .number()
+    .int()
+    .min(1, 'Stage targetUsers must be at least 1')
+    .max(SAFETY_LIMITS.maxUsers, `Stage targetUsers cannot exceed ${SAFETY_LIMITS.maxUsers}`)
+    .optional(),
+});
+
+export const WeightedEndpointSchema = z.object({
+  url: z.string().url('Endpoint URL must be a valid HTTP or HTTPS URL'),
+  method: HttpMethodSchema.default(DEFAULT_CONFIG.method),
+  headers: z.record(z.string(), z.string()).default({}),
+  body: z.unknown().optional(),
+  weight: z.number().int().min(1, 'Endpoint weight must be at least 1').max(1_000).default(1),
+  sensitiveQueryParams: z.array(z.string()).optional(),
+});
+
+export type WeightedEndpoint = z.infer<typeof WeightedEndpointSchema>;
+
 /**
  * Parses a duration string (e.g., "500ms", "30s", "5m", "1h") or number (ms) into milliseconds.
  */
@@ -76,6 +111,14 @@ export const LoadTestConfigSchema = z
       .int()
       .min(0, 'Ramp-up duration cannot be negative')
       .default(DEFAULT_CONFIG.rampUpMs),
+    rampDownMs: z
+      .number()
+      .int()
+      .min(0, 'Ramp-down duration cannot be negative')
+      .default(DEFAULT_CONFIG.rampDownMs),
+    mode: TestModeSchema.default(DEFAULT_CONFIG.mode),
+    stages: z.array(TrafficStageSchema).optional(),
+    endpoints: z.array(WeightedEndpointSchema).min(1).optional(),
     maxRequests: z
       .number()
       .int()
@@ -90,10 +133,25 @@ export const LoadTestConfigSchema = z
       .default(DEFAULT_CONFIG.timeoutMs),
     authorized: z.boolean().default(DEFAULT_CONFIG.authorized),
   })
-  .refine((data) => data.rampUpMs <= data.durationMs, {
-    message: 'Ramp-up duration cannot exceed total test duration',
-    path: ['rampUpMs'],
-  });
+  .refine((data) => data.rampUpMs + data.rampDownMs <= data.durationMs, {
+    message: 'Ramp-up + ramp-down duration cannot exceed total test duration',
+    path: ['rampDownMs'],
+  })
+  .refine((data) => data.mode !== 'custom' || (data.stages !== undefined && data.stages.length > 0), {
+    message: 'Custom mode requires at least one traffic stage',
+    path: ['stages'],
+  })
+  .refine(
+    (data) => {
+      if (!data.stages || data.stages.length === 0) return true;
+      const totalMs = data.stages.reduce((acc, s) => acc + s.durationMs, 0);
+      return totalMs <= SAFETY_LIMITS.maxDurationMs;
+    },
+    {
+      message: `Total stages duration cannot exceed ${SAFETY_LIMITS.maxDurationMs}ms`,
+      path: ['stages'],
+    },
+  );
 
 export type LoadTestConfig = z.infer<typeof LoadTestConfigSchema>;
 export type LoadTestInput = z.input<typeof LoadTestConfigSchema>;

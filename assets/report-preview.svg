@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 500" width="960" height="500" role="img" aria-label="Crowdly Offline HTML Report Preview">
+  <rect width="960" height="500" rx="12" fill="#0B0E14" stroke="#263042" stroke-width="1.5"/>
+  <!-- Browser Bar -->
+  <rect width="960" height="36" rx="12" fill="#121722"/>
+  <rect y="24" width="960" height="12" fill="#121722"/>
+  <rect x="24" y="8" width="460" height="20" rx="6" fill="#0B0E14" stroke="#232B3B"/>
+  <text x="36" y="22" font-family="ui-monospace, monospace" font-size="11" fill="#64748B">file:///.../crowdly-reports/report/index.html</text>
+  <rect x="780" y="8" width="76" height="20" rx="5" fill="#1E293B" stroke="#334155"/>
+  <text x="794" y="22" font-family="Inter, sans-serif" font-size="10.5" fill="#CBD5E1">Theme</text>
+  <rect x="866" y="8" width="72" height="20" rx="5" fill="#1D4ED8"/>
+  <text x="878" y="22" font-family="Inter, sans-serif" font-size="10.5" fill="#F8FAFC">JSON</text>
+
+  <!-- Report Header -->
+  <g transform="translate(28, 56)">
+    <text x="0" y="18" font-family="Inter, sans-serif" font-size="18" font-weight="700" fill="#F8FAFC">Crowdly Load Test Report</text>
+    <text x="0" y="38" font-family="ui-monospace, monospace" font-size="11.5" fill="#94A3B8">Target: GET http://127.0.0.1:3000/items?InternalAccessKey=%5BREDACTED%5D&amp;page=3  ·  Mode: Sequential</text>
+
+    <!-- Summary Cards -->
+    <g transform="translate(0, 56)">
+      <rect width="214" height="68" rx="8" fill="#131924" stroke="#242C3D"/>
+      <text x="14" y="22" font-family="Inter, sans-serif" font-size="11" fill="#94A3B8">Total Requests</text>
+      <text x="14" y="48" font-family="Inter, sans-serif" font-size="22" font-weight="700" fill="#F8FAFC">1,500</text>
+
+      <rect x="230" width="214" height="68" rx="8" fill="#131924" stroke="#242C3D"/>
+      <text x="244" y="22" font-family="Inter, sans-serif" font-size="11" fill="#94A3B8">Success Rate</text>
+      <text x="244" y="48" font-family="Inter, sans-serif" font-size="22" font-weight="700" fill="#34D399">99.6%</text>
+
+      <rect x="460" width="214" height="68" rx="8" fill="#131924" stroke="#242C3D"/>
+      <text x="474" y="22" font-family="Inter, sans-serif" font-size="11" fill="#94A3B8">Actual RPS</text>
+      <text x="474" y="48" font-family="Inter, sans-serif" font-size="22" font-weight="700" fill="#60A5FA">49.8</text>
+
+      <rect x="690" width="214" height="68" rx="8" fill="#131924" stroke="#242C3D"/>
+      <text x="704" y="22" font-family="Inter, sans-serif" font-size="11" fill="#94A3B8">P95 Latency</text>
+      <text x="704" y="48" font-family="Inter, sans-serif" font-size="22" font-weight="700" fill="#FBBF24">44.6ms</text>
+    </g>
+
+    <!-- Operations Breakdown Panel -->
+    <g transform="translate(0, 142)">
+      <rect width="904" height="126" rx="8" fill="#131924" stroke="#242C3D"/>
+      <text x="16" y="24" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#E2E8F0">Operations Breakdown</text>
+      <text x="16" y="48" font-family="ui-monospace, monospace" font-size="11" fill="#64748B">METHOD   PATH              OP ID         TOTAL    OK      FAIL    RPS     AVG      P95</text>
+      <line x1="16" y1="56" x2="888" y2="56" stroke="#1E2636"/>
+      <text x="16" y="76" font-family="ui-monospace, monospace" font-size="11.5" fill="#CBD5E1">GET      /users            listUsers     750      748     2       49.9    16.2ms   41.0ms</text>
+      <text x="16" y="98" font-family="ui-monospace, monospace" font-size="11.5" fill="#CBD5E1">POST     /users            createUser    750      746     4       49.7    20.6ms   48.2ms</text>
+    </g>
+
+    <!-- Failure Investigation Panel -->
+    <g transform="translate(0, 284)">
+      <rect width="904" height="132" rx="8" fill="#131924" stroke="#242C3D"/>
+      <text x="16" y="24" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#E2E8F0">Failure Records (captured: 6 · omitted: 0 · displayed: 6)</text>
+      <rect x="16" y="36" width="240" height="24" rx="4" fill="#0B0E14" stroke="#263042"/>
+      <text x="24" y="52" font-family="Inter, sans-serif" font-size="11" fill="#64748B">Search endpoint or error...</text>
+      <text x="16" y="82" font-family="ui-monospace, monospace" font-size="11" fill="#64748B">METHOD   ENDPOINT          STATUS   CATEGORY    MESSAGE</text>
+      <text x="16" y="104" font-family="ui-monospace, monospace" font-size="11.5" fill="#FCA5A5">POST     POST /users       500      http_5xx    HTTP 500</text>
+      <text x="16" y="122" font-family="ui-monospace, monospace" font-size="11.5" fill="#FCA5A5">GET      GET /users        429      http_4xx    HTTP 429</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 470" width="860" height="470" role="img" aria-label="Crowdly Live Terminal Dashboard Preview">
+  <rect width="860" height="470" rx="12" fill="#0B0E14" stroke="#263042" stroke-width="1.5"/>
+  <!-- Window Header -->
+  <rect width="860" height="36" rx="12" fill="#121722"/>
+  <rect y="24" width="860" height="12" fill="#121722"/>
+  <circle cx="20" cy="18" r="5" fill="#EF4444" opacity="0.8"/>
+  <circle cx="38" cy="18" r="5" fill="#F59E0B" opacity="0.8"/>
+  <circle cx="56" cy="18" r="5" fill="#10B981" opacity="0.8"/>
+  <text x="80" y="22" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#94A3B8">crowdly test http://127.0.0.1:3000/api/users --users 50 --rate 50 --duration 30s</text>
+
+  <!-- Terminal Body (matches src/dashboard/renderer.ts) -->
+  <g transform="translate(24, 62)" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5">
+    <text x="0" y="0" fill="#22D3EE" font-weight="700">  CROWDLY  |  LIVE LOAD TEST</text>
+    <text x="0" y="34" fill="#CBD5E1">  Target: GET http://127.0.0.1:3000/api/users</text>
+    <text x="0" y="54" fill="#CBD5E1">  Status: <tspan fill="#34D399" font-weight="700">RUNNING</tspan></text>
+
+    <text x="0" y="88" fill="#F8FAFC" font-weight="700">  REQUESTS</text>
+    <text x="0" y="108" fill="#94A3B8">  Total       Successful       Failed</text>
+    <text x="0" y="128" fill="#F8FAFC">  1,240       <tspan fill="#34D399">1,234</tspan>            <tspan fill="#F87171">6</tspan></text>
+
+    <text x="0" y="162" fill="#F8FAFC" font-weight="700">  PERFORMANCE</text>
+    <text x="0" y="182" fill="#CBD5E1">  Target RPS: 50.0</text>
+    <text x="0" y="202" fill="#CBD5E1">  Achieved RPS: 49.6</text>
+    <text x="0" y="222" fill="#CBD5E1">  Active Users: 50</text>
+    <text x="0" y="242" fill="#CBD5E1">  In-flight Requests: 4</text>
+
+    <text x="0" y="276" fill="#F8FAFC" font-weight="700">  LATENCY (cumulative)</text>
+    <text x="0" y="296" fill="#CBD5E1">  Avg: 18.4ms  Min: 4.1ms  Max: 142.0ms</text>
+    <text x="0" y="316" fill="#CBD5E1">  P50: 14.8ms  P90: 31.2ms  P95: 44.6ms  P99: 88.3ms</text>
+
+    <text x="0" y="346" fill="#F8FAFC" font-weight="700">  HTTP STATUS</text>
+    <text x="0" y="366" fill="#CBD5E1">  2xx: 99.5%  3xx: 0.0%  4xx: 0.2%  5xx: 0.3%</text>
+
+    <text x="0" y="394" fill="#64748B">  [█████████████████████████░░░░░] 83.3%  ·  Elapsed: 25.0s  Remaining: 5.0s  ·  Press Ctrl+C to stop</text>
+  </g>
+</svg>

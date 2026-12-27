@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { DEFAULT_CONFIG, SAFETY_LIMITS } from './defaults.js';
-import { HttpMethodSchema, parseDurationMs } from './schema.js';
+import { HttpMethodSchema, TestModeSchema, parseDurationMs } from './schema.js';
 
 export const CONFIG_FILE_VERSION = 1 as const;
 
@@ -34,6 +34,24 @@ const TimeoutDurationSchema = z
     },
   );
 
+const ConfigStageSchema = z
+  .object({
+    duration: LoadDurationSchema,
+    targetRps: z.number().positive().max(SAFETY_LIMITS.maxRate),
+    targetUsers: z.number().int().min(1).max(SAFETY_LIMITS.maxUsers).optional(),
+  })
+  .strict();
+
+const ConfigEndpointSchema = z
+  .object({
+    url: z.string().url('endpoint.url must be a valid HTTP or HTTPS URL'),
+    method: HttpMethodSchema.default(DEFAULT_CONFIG.method),
+    headers: z.record(z.string(), z.string()).default({}),
+    body: z.unknown().nullable().optional(),
+    weight: z.number().int().min(1).max(1_000).default(1),
+  })
+  .strict();
+
 export const CrowdlyConfigFileSchema = z
   .object({
     version: z.literal(CONFIG_FILE_VERSION, {
@@ -49,8 +67,10 @@ export const CrowdlyConfigFileSchema = z
         authorized: z.boolean().default(false),
       })
       .strict(),
+    endpoints: z.array(ConfigEndpointSchema).min(1).optional(),
     load: z
       .object({
+        mode: TestModeSchema.default(DEFAULT_CONFIG.mode),
         users: z.number().int().min(1).max(SAFETY_LIMITS.maxUsers).default(DEFAULT_CONFIG.users),
         rps: z.number().positive().max(SAFETY_LIMITS.maxRate).default(DEFAULT_CONFIG.rate),
         concurrency: z
@@ -61,14 +81,18 @@ export const CrowdlyConfigFileSchema = z
           .default(DEFAULT_CONFIG.concurrency),
         duration: LoadDurationSchema.default('30s'),
         rampUp: RampUpDurationSchema.default('0s'),
+        rampDown: RampUpDurationSchema.default('0s'),
+        stages: z.array(ConfigStageSchema).optional(),
       })
       .strict()
       .default({
+        mode: DEFAULT_CONFIG.mode,
         users: DEFAULT_CONFIG.users,
         rps: DEFAULT_CONFIG.rate,
         concurrency: DEFAULT_CONFIG.concurrency,
         duration: '30s',
         rampUp: '0s',
+        rampDown: '0s',
       }),
     limits: z
       .object({
@@ -94,10 +118,33 @@ export const CrowdlyConfigFileSchema = z
       .default({ enabled: false }),
   })
   .strict()
-  .refine((data) => parseDurationMs(data.load.rampUp) <= parseDurationMs(data.load.duration), {
-    message: 'load.rampUp cannot exceed load.duration',
-    path: ['load', 'rampUp'],
-  });
+  .refine(
+    (data) =>
+      parseDurationMs(data.load.rampUp) + parseDurationMs(data.load.rampDown) <=
+      parseDurationMs(data.load.duration),
+    {
+      message: 'load.rampUp + load.rampDown cannot exceed load.duration',
+      path: ['load', 'rampDown'],
+    },
+  )
+  .refine(
+    (data) => data.load.mode !== 'custom' || (data.load.stages && data.load.stages.length > 0),
+    {
+      message: 'load.mode "custom" requires at least one stage in load.stages',
+      path: ['load', 'stages'],
+    },
+  )
+  .refine(
+    (data) => {
+      if (!data.load.stages || data.load.stages.length === 0) return true;
+      const total = data.load.stages.reduce((acc, s) => acc + parseDurationMs(s.duration), 0);
+      return total <= SAFETY_LIMITS.maxDurationMs;
+    },
+    {
+      message: `Total load.stages duration cannot exceed ${SAFETY_LIMITS.maxDurationMs}ms`,
+      path: ['load', 'stages'],
+    },
+  );
 
 export type CrowdlyConfigFile = z.infer<typeof CrowdlyConfigFileSchema>;
 
