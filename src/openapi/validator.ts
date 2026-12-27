@@ -161,6 +161,15 @@ export function validatePathItemFields(
       );
     }
   }
+  if (pathItem.$ref !== undefined) {
+    if (typeof pathItem.$ref !== 'string' || pathItem.$ref.trim().length === 0) {
+      throwValidationError(
+        filePath,
+        `${pointer}/$ref`,
+        'Path Item "$ref" must be a non-empty string.',
+      );
+    }
+  }
   for (const field of ['summary', 'description'] as const) {
     if (pathItem[field] !== undefined && typeof pathItem[field] !== 'string') {
       throwValidationError(
@@ -303,15 +312,6 @@ export function validateOperationFields(
       `${pointer}/callbacks`,
       'Operation "callbacks" must be an object.',
     );
-  }
-  if (op.servers !== undefined) {
-    validateServersArray(op.servers, filePath, `${pointer}/servers`);
-  }
-  if (op.externalDocs !== undefined) {
-    validateExternalDocs(op.externalDocs, filePath, `${pointer}/externalDocs`);
-  }
-  if (op.callbacks !== undefined && !isPlainObject(op.callbacks)) {
-    throwValidationError(filePath, `${pointer}/callbacks`, 'Operation "callbacks" must be an object.');
   }
   if (op.parameters !== undefined && !Array.isArray(op.parameters)) {
     throwValidationError(

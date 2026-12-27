@@ -134,8 +134,9 @@ export class LocalRefResolver {
     }
 
     const ref = (value as Record<string, unknown>).$ref;
-    if (typeof ref !== 'string') {
-      return value;
+    if (typeof ref !== 'string' || ref.trim().length === 0) {
+      const kind = ref === null ? 'null' : Array.isArray(ref) ? 'array' : typeof ref;
+      throw new Error(`Invalid $ref value (${kind}): "$ref" must be a non-empty string.`);
     }
 
     if (isRemoteRef(ref)) {
