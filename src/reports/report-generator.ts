@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { LoadTestResult } from '../engine/engine.js';
 import { renderHtmlReport } from './html/template.js';
@@ -8,7 +9,8 @@ import type { GeneratedReportPaths, ReportGeneratorOptions } from './types.js';
 
 function defaultReportDir(now: Date): string {
   const stamp = now.toISOString().replace(/[:.]/g, '-');
-  return path.resolve(process.cwd(), 'crowdly-reports', `report-${stamp}`);
+  const suffix = randomUUID().slice(0, 8);
+  return path.resolve(process.cwd(), 'crowdly-reports', `report-${stamp}-${suffix}`);
 }
 
 /**
@@ -22,7 +24,8 @@ export async function generateReport(
   const now = options?.generatedAt ?? new Date();
   const targetDir = options?.outputDir ? path.resolve(options.outputDir) : defaultReportDir(now);
 
-  if (existsSync(targetDir)) {
+  const dirExisted = existsSync(targetDir);
+  if (dirExisted) {
     const info = await stat(targetDir);
     if (!info.isDirectory()) {
       throw new Error(`Report output path "${targetDir}" exists and is not a directory.`);
@@ -42,8 +45,8 @@ export async function generateReport(
     endedAt: options?.endedAt,
     generatedAt: now,
   });
-  const failures = options?.failures ?? [];
-  const timeline = options?.timeline ?? [];
+  const failures = options?.failures ?? result.failures;
+  const timeline = options?.timeline ?? result.timeline;
 
   const indexHtmlPath = path.join(targetDir, 'index.html');
   const reportJsonPath = path.join(targetDir, 'report.json');
@@ -52,20 +55,27 @@ export async function generateReport(
 
   const html = renderHtmlReport(report, failures, timeline);
 
-  await Promise.all([
-    writeFile(indexHtmlPath, html, 'utf8'),
-    writeFile(reportJsonPath, JSON.stringify(report, null, 2), 'utf8'),
-    writeFile(
-      failuresJsonPath,
-      JSON.stringify({ schemaVersion: report.schemaVersion, failures }, null, 2),
-      'utf8',
-    ),
-    writeFile(
-      timelineJsonPath,
-      JSON.stringify({ schemaVersion: report.schemaVersion, timeline }, null, 2),
-      'utf8',
-    ),
-  ]);
+  try {
+    await Promise.all([
+      writeFile(indexHtmlPath, html, 'utf8'),
+      writeFile(reportJsonPath, JSON.stringify(report, null, 2), 'utf8'),
+      writeFile(
+        failuresJsonPath,
+        JSON.stringify({ schemaVersion: report.schemaVersion, failures }, null, 2),
+        'utf8',
+      ),
+      writeFile(
+        timelineJsonPath,
+        JSON.stringify({ schemaVersion: report.schemaVersion, timeline }, null, 2),
+        'utf8',
+      ),
+    ]);
+  } catch (err) {
+    if (!dirExisted) {
+      await rm(targetDir, { recursive: true, force: true }).catch(() => {});
+    }
+    throw err;
+  }
 
   return {
     outputDir: targetDir,

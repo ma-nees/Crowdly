@@ -174,6 +174,7 @@ export function registerTestCommand(program: Command): void {
           } catch (reportError) {
             const msg = reportError instanceof Error ? reportError.message : String(reportError);
             console.error(`\nFailed to generate report: ${msg}`);
+            process.exitCode = 1;
           }
         }
       } catch (error) {

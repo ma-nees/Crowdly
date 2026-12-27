@@ -1,8 +1,13 @@
 import { LoadTestConfigSchema, type LoadTestConfig, type LoadTestInput } from '../config/schema.js';
 import { MetricsCollector, type MetricsSummary } from '../metrics/collector.js';
+import { redactUrl } from '../reports/serializers.js';
+import type { FailureRecord, TimelineEvent } from '../reports/types.js';
 import { validateTargetSafety } from '../safety/validation.js';
 import { RateController } from '../traffic/rate-controller.js';
 import { executeHttpRequest } from './request-executor.js';
+
+const MAX_FAILURE_RECORDS = 1_000;
+const MAX_TIMELINE_EVENTS = 500;
 
 export type TerminationReason = 'duration_reached' | 'max_requests_reached' | 'cancelled';
 
@@ -27,6 +32,8 @@ export interface LoadTestResult {
   config: LoadTestConfig;
   terminationReason: TerminationReason;
   metrics: MetricsSummary;
+  failures: FailureRecord[];
+  timeline: TimelineEvent[];
 }
 
 /**
@@ -73,6 +80,16 @@ export class LoadTestEngine {
     let scheduledCount = 0;
     let inFlightCount = 0;
     const inFlightPromises = new Set<Promise<void>>();
+    const failures: FailureRecord[] = [];
+    const timeline: TimelineEvent[] = [
+      {
+        timestamp: new Date().toISOString(),
+        elapsedMs: 0,
+        event: 'Load test started',
+        details: `${this.config.method} ${redactUrl(this.config.url)}`,
+      },
+    ];
+    const safeEndpoint = redactUrl(this.config.url);
 
     const emitProgress = () => {
       if (!options?.onProgress) {
@@ -154,6 +171,17 @@ export class LoadTestEngine {
         const task = executeHttpRequest(this.config, this.abortController.signal)
           .then((measurement) => {
             collector.record(measurement);
+            if (!measurement.success && failures.length < MAX_FAILURE_RECORDS) {
+              failures.push({
+                timestamp: new Date().toISOString(),
+                endpoint: safeEndpoint,
+                method: this.config.method,
+                statusCode: measurement.statusCode,
+                errorCategory: measurement.errorCategory ?? 'unknown',
+                errorMessage: measurement.errorMessage ?? 'Request failed',
+                latencyMs: measurement.latencyMs,
+              });
+            }
           })
           .finally(() => {
             inFlightCount -= 1;
@@ -174,10 +202,23 @@ export class LoadTestEngine {
     }
 
     const elapsedMs = performance.now() - startTimeMs;
+    const finalReason = this.terminationReason ?? 'duration_reached';
+    const summary = collector.summarize(elapsedMs);
+    if (timeline.length < MAX_TIMELINE_EVENTS) {
+      timeline.push({
+        timestamp: new Date().toISOString(),
+        elapsedMs,
+        event: `Load test finished (${finalReason})`,
+        details: `total=${summary.totalRequests}, ok=${summary.successfulRequests}, failed=${summary.failedRequests}`,
+      });
+    }
+
     return {
       config: this.config,
-      terminationReason: this.terminationReason ?? 'duration_reached',
-      metrics: collector.summarize(elapsedMs),
+      terminationReason: finalReason,
+      metrics: summary,
+      failures,
+      timeline,
     };
   }
 }

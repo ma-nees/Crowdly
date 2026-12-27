@@ -6,6 +6,9 @@ const SENSITIVE_QUERY_PARAMS = new Set([
   'apikey',
   'key',
   'secret',
+  'client_secret',
+  'signature',
+  'sig',
   'password',
   'passwd',
   'auth',
@@ -47,6 +50,12 @@ export function safeJsonForHtml(data: unknown): string {
 export function redactUrl(urlString: string): string {
   try {
     const parsed = new URL(urlString);
+    if (parsed.username) {
+      parsed.username = '[REDACTED]';
+    }
+    if (parsed.password) {
+      parsed.password = '[REDACTED]';
+    }
     for (const [key] of parsed.searchParams.entries()) {
       if (SENSITIVE_QUERY_PARAMS.has(key.toLowerCase())) {
         parsed.searchParams.set(key, '[REDACTED]');

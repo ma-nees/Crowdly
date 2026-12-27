@@ -26,6 +26,8 @@ function createSampleResult(overrides?: Partial<LoadTestResult>): LoadTestResult
       authorized: true,
     },
     terminationReason: 'max_requests_reached',
+    failures: [],
+    timeline: [],
     metrics: {
       totalRequests: 100,
       successfulRequests: 95,
@@ -61,11 +63,36 @@ describe('Report serializers & security', () => {
     expect(serialized).toContain('\\u003c/script\\u003e');
   });
 
-  it('redacts sensitive query parameters in URLs', () => {
-    const redacted = redactUrl('https://api.example.com/data?token=abc&page=2&api_key=xyz');
+  it('redacts sensitive query parameters and userinfo credentials in URLs', () => {
+    const redacted = redactUrl(
+      'https://admin:s3cr3t@api.example.com/data?token=abc&client_secret=cs&signature=sig1&page=2',
+    );
+    expect(redacted).not.toContain('admin');
+    expect(redacted).not.toContain('s3cr3t');
+    expect(redacted).not.toContain('cs');
+    expect(redacted).not.toContain('sig1');
     expect(redacted).toContain('token=%5BREDACTED%5D');
-    expect(redacted).toContain('api_key=%5BREDACTED%5D');
+    expect(redacted).toContain('client_secret=%5BREDACTED%5D');
+    expect(redacted).toContain('signature=%5BREDACTED%5D');
     expect(redacted).toContain('page=2');
+  });
+
+  it('redacts X-Auth-Token and X-Access-Token headers', () => {
+    const report = buildReportData(
+      createSampleResult({
+        config: {
+          ...createSampleResult().config,
+          headers: {
+            'X-Auth-Token': 'tok-1',
+            'X-Access-Token': 'tok-2',
+            Accept: 'application/json',
+          },
+        },
+      }),
+    );
+    expect(report.configuration.headers['X-Auth-Token']).toBe('[REDACTED]');
+    expect(report.configuration.headers['X-Access-Token']).toBe('[REDACTED]');
+    expect(report.configuration.headers.Accept).toBe('application/json');
   });
 });
 

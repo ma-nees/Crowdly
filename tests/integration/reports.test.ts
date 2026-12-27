@@ -60,6 +60,30 @@ describe('HTML Report Generator integration', () => {
     expect(reportJson.schemaVersion).toBe('1.0');
     expect(reportJson.summary.totalRequests).toBe(result.metrics.totalRequests);
     expect(reportJson.summary.successfulRequests).toBe(result.metrics.successfulRequests);
+
+    const timelineJson = JSON.parse(await readFile(paths.timelineJsonPath, 'utf8'));
+    expect(timelineJson.timeline.length).toBeGreaterThanOrEqual(2);
+    expect(timelineJson.timeline[0].event).toBe('Load test started');
+  });
+
+  it('captures actual HTTP failures from engine into failures.json', async () => {
+    const outDir = path.join(tempRoot, 'failures-run');
+    const engine = new LoadTestEngine({
+      url: `${baseUrl}/fail`,
+      users: 2,
+      rate: 20,
+      concurrency: 2,
+      durationMs: 1_000,
+      maxRequests: 3,
+    });
+
+    const result = await engine.run();
+    const paths = await generateReport(result, { outputDir: outDir });
+
+    const failuresJson = JSON.parse(await readFile(paths.failuresJsonPath, 'utf8'));
+    expect(failuresJson.failures).toHaveLength(3);
+    expect(failuresJson.failures[0].statusCode).toBe(500);
+    expect(failuresJson.failures[0].errorCategory).toBe('http_5xx');
   });
 
   it('does not silently overwrite existing non-empty report directories', async () => {

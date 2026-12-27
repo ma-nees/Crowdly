@@ -1,13 +1,20 @@
 const LOCALHOST_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
-const SENSITIVE_HEADER_NAMES = new Set([
+const SENSITIVE_HEADER_PATTERNS = [
   'authorization',
-  'proxy-authorization',
-  'x-api-key',
-  'api-key',
+  'token',
+  'secret',
+  'key',
+  'password',
   'cookie',
-  'set-cookie',
-]);
+  'credential',
+  'session',
+];
+
+function isSensitiveHeader(name: string): boolean {
+  const lower = name.toLowerCase();
+  return SENSITIVE_HEADER_PATTERNS.some((pattern) => lower.includes(pattern));
+}
 
 /**
  * Checks whether a hostname refers to a local loopback/development target.
@@ -49,7 +56,7 @@ export function validateTargetSafety(urlString: string, authorized: boolean): vo
 export function redactHeaders(headers: Record<string, string>): Record<string, string> {
   const redacted: Record<string, string> = {};
   for (const [key, value] of Object.entries(headers)) {
-    if (SENSITIVE_HEADER_NAMES.has(key.toLowerCase())) {
+    if (isSensitiveHeader(key)) {
       redacted[key] = '[REDACTED]';
     } else {
       redacted[key] = value;
