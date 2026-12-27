@@ -6,7 +6,7 @@ A powerful, developer-friendly load testing CLI to simulate traffic, stress-test
 
 ## Status
 
-Crowdly is currently in early development (`v0.1.0`).
+Crowdly is currently at `v0.2.0`.
 
 ## Requirements
 
@@ -86,6 +86,7 @@ crowdly-reports/report-<timestamp>/
 
 ### Known Limitations & Data Limits
 
+- **Latency sample retention:** Exact latency percentiles (`avg`, `p50`, `p90`, `p95`, `p99`) retain per-request latency samples in memory, so memory usage increases with the total number of requests. Failure and timeline retention limits are separate.
 - **Failure capture & display limits:** The engine retains up to **1,000** detailed failure records (`capturedRecords`) in memory and exports all of them to `failures.json`. The HTML report table displays up to **500** matching records at a time and discloses total, captured, omitted, and displayed counts.
 - **Overwrite behavior:** Existing non-empty report directories are never overwritten by default. When `overwrite: true` is used programmatically, reports are generated in a temporary sibling directory and swapped via backup-and-replace.
 - **Timeline:** `timeline.json` currently records test lifecycle events (`Load test started`, `Load test finished`), not periodic throughput or latency samples.

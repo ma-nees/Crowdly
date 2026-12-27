@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-28
+
+### Added
+
+- OpenAPI 3.0.x and 3.1.x JSON/YAML specification import and inspection (`crowdly openapi inspect`).
+- OpenAPI-driven load testing (`crowdly test --spec`) with tag/include/exclude endpoint selection, parameter/body mapping, server precedence (`--server` > operation > path > root), and server URL variable substitution.
+- OpenAPI authentication support for HTTP Bearer, HTTP Basic, and header/query/cookie API keys with OR/AND/`{}`/`security: []` semantics.
+- Combined sequential multi-operation HTML and JSON reports with per-operation breakdowns and skipped-operation disclosures.
+- Live terminal dashboard with ANSI-aware truncation, resize handling, `NO_COLOR`/`TERM=dumb` support, and `--no-progress` mode.
+- Transactional HTML/JSON report generation (`index.html`, `report.json`, `failures.json`, `timeline.json`) with offline `file://` support.
+- Reusable `crowdly.config.json` workflows (`crowdly init`, `crowdly config validate/show`, `crowdly test --config`) and secret-safe run history/replay (`crowdly history`, `crowdly replay`).
+
+### Security
+
+- Strict local `$ref` resolution with URI-scheme rejection, lexical/realpath symlink-traversal prevention, and own-property JSON Pointer checks.
+- Strict OpenAPI security-scheme enforcement preventing fail-open execution when `components.securitySchemes` is missing, empty, or lacks a referenced scheme.
+- Comprehensive redaction of sensitive headers, URL credentials, and standard or custom API-key query parameters (including URL-encoded and regex-metacharacter names) across terminal output, timeline, failures, reports, and history.
+
 ## [0.1.0] - Unreleased
 
 ### Added
