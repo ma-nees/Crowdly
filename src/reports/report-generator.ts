@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { LoadTestResult } from '../engine/engine.js';
 import { renderHtmlReport } from './html/template.js';
 import { buildReportData } from './report-builder.js';
+import { sanitizeErrorMessage } from './serializers.js';
 import type { GeneratedReportPaths, ReportGeneratorOptions } from './types.js';
 
 function defaultReportDir(now: Date): string {
@@ -13,16 +14,25 @@ function defaultReportDir(now: Date): string {
   return path.resolve(process.cwd(), 'crowdly-reports', `report-${stamp}-${suffix}`);
 }
 
+export interface ReportFsHooks {
+  writeFile?: typeof writeFile;
+  rename?: typeof rename;
+}
+
 /**
- * Generates index.html, report.json, failures.json, and timeline.json
- * from a completed or cancelled LoadTestResult.
+ * Generates index.html, report.json, failures.json, and timeline.json transactionally
+ * using a temporary sibling directory and backup-and-replace for overwrites.
  */
 export async function generateReport(
   result: LoadTestResult,
-  options?: ReportGeneratorOptions,
+  options?: ReportGeneratorOptions & { fsHooks?: ReportFsHooks },
 ): Promise<GeneratedReportPaths> {
+  const writeFn = options?.fsHooks?.writeFile ?? writeFile;
+  const renameFn = options?.fsHooks?.rename ?? rename;
+
   const now = options?.generatedAt ?? new Date();
   const targetDir = options?.outputDir ? path.resolve(options.outputDir) : defaultReportDir(now);
+  const parentDir = path.dirname(targetDir);
 
   const dirExisted = existsSync(targetDir);
   if (dirExisted) {
@@ -38,29 +48,34 @@ export async function generateReport(
     }
   }
 
-  await mkdir(targetDir, { recursive: true });
+  await mkdir(parentDir, { recursive: true });
+  const tempDir = `${targetDir}.tmp-${randomUUID().slice(0, 8)}`;
+  await mkdir(tempDir, { recursive: true });
 
   const report = buildReportData(result, {
     startedAt: options?.startedAt,
     endedAt: options?.endedAt,
     generatedAt: now,
   });
-  const failures = options?.failures ?? result.failures;
+  const failures = (options?.failures ?? result.failures).map((f) => ({
+    ...f,
+    errorMessage: sanitizeErrorMessage(f.errorMessage),
+  }));
   const timeline = options?.timeline ?? result.timeline;
 
-  const indexHtmlPath = path.join(targetDir, 'index.html');
-  const reportJsonPath = path.join(targetDir, 'report.json');
-  const failuresJsonPath = path.join(targetDir, 'failures.json');
-  const timelineJsonPath = path.join(targetDir, 'timeline.json');
+  const tempIndex = path.join(tempDir, 'index.html');
+  const tempReport = path.join(tempDir, 'report.json');
+  const tempFailures = path.join(tempDir, 'failures.json');
+  const tempTimeline = path.join(tempDir, 'timeline.json');
 
   const html = renderHtmlReport(report, failures, timeline);
 
   try {
     await Promise.all([
-      writeFile(indexHtmlPath, html, 'utf8'),
-      writeFile(reportJsonPath, JSON.stringify(report, null, 2), 'utf8'),
-      writeFile(
-        failuresJsonPath,
+      writeFn(tempIndex, html, 'utf8'),
+      writeFn(tempReport, JSON.stringify(report, null, 2), 'utf8'),
+      writeFn(
+        tempFailures,
         JSON.stringify(
           {
             schemaVersion: report.schemaVersion,
@@ -74,31 +89,52 @@ export async function generateReport(
         ),
         'utf8',
       ),
-      writeFile(
-        timelineJsonPath,
-        JSON.stringify({ schemaVersion: report.schemaVersion, timeline }, null, 2),
+      writeFn(
+        tempTimeline,
+        JSON.stringify(
+          {
+            schemaVersion: report.schemaVersion,
+            timelineKind: 'lifecycle',
+            timeline,
+          },
+          null,
+          2,
+        ),
         'utf8',
       ),
     ]);
-  } catch (err) {
-    if (!dirExisted) {
-      await rm(targetDir, { recursive: true, force: true }).catch(() => {});
-    } else {
-      await Promise.allSettled([
-        rm(indexHtmlPath, { force: true }),
-        rm(reportJsonPath, { force: true }),
-        rm(failuresJsonPath, { force: true }),
-        rm(timelineJsonPath, { force: true }),
-      ]);
+
+    // Validate all 4 files were written before committing
+    for (const file of [tempIndex, tempReport, tempFailures, tempTimeline]) {
+      const s = await stat(file);
+      if (s.size === 0) {
+        throw new Error(`Generated report file is empty: ${file}`);
+      }
     }
+
+    if (dirExisted) {
+      const backupDir = `${targetDir}.bak-${randomUUID().slice(0, 8)}`;
+      await renameFn(targetDir, backupDir);
+      try {
+        await renameFn(tempDir, targetDir);
+      } catch (replaceErr) {
+        await renameFn(backupDir, targetDir).catch(() => {});
+        throw replaceErr;
+      }
+      await rm(backupDir, { recursive: true, force: true }).catch(() => {});
+    } else {
+      await renameFn(tempDir, targetDir);
+    }
+  } catch (err) {
+    await rm(tempDir, { recursive: true, force: true }).catch(() => {});
     throw err;
   }
 
   return {
     outputDir: targetDir,
-    indexHtmlPath,
-    reportJsonPath,
-    failuresJsonPath,
-    timelineJsonPath,
+    indexHtmlPath: path.join(targetDir, 'index.html'),
+    reportJsonPath: path.join(targetDir, 'report.json'),
+    failuresJsonPath: path.join(targetDir, 'failures.json'),
+    timelineJsonPath: path.join(targetDir, 'timeline.json'),
   };
 }

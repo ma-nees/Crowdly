@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { LoadTestResult } from '../../src/engine/engine.js';
 import { renderHtmlReport } from '../../src/reports/html/template.js';
 import { buildReportData } from '../../src/reports/report-builder.js';
-import { escapeHtml, redactUrl, safeJsonForHtml } from '../../src/reports/serializers.js';
+import {
+  escapeHtml,
+  redactUrl,
+  safeJsonForHtml,
+  sanitizeErrorMessage,
+} from '../../src/reports/serializers.js';
 import { REPORT_SCHEMA_VERSION } from '../../src/reports/types.js';
 
 function createSampleResult(overrides?: Partial<LoadTestResult>): LoadTestResult {
@@ -75,6 +80,17 @@ describe('Report serializers & security', () => {
     expect(redacted).toContain('client_secret=%5BREDACTED%5D');
     expect(redacted).toContain('signature=%5BREDACTED%5D');
     expect(redacted).toContain('page=2');
+  });
+
+  it('sanitizes network error messages while preserving error codes', () => {
+    const msg =
+      'connect ECONNREFUSED https://user:pass@api.example.com/v1?token=secret123 Bearer abc.def.ghi';
+    const sanitized = sanitizeErrorMessage(msg);
+    expect(sanitized).toContain('ECONNREFUSED');
+    expect(sanitized).not.toContain('pass');
+    expect(sanitized).not.toContain('secret123');
+    expect(sanitized).not.toContain('abc.def.ghi');
+    expect(sanitized).toContain('Bearer [REDACTED]');
   });
 
   it('redacts X-Auth-Token and X-Access-Token headers', () => {

@@ -32,6 +32,7 @@ export const REPORT_SCRIPTS = `
   var statusSelect = document.getElementById('failure-status');
   var tbody = document.getElementById('failures-body');
   var emptyEl = document.getElementById('failures-empty');
+  var summaryEl = document.getElementById('failures-summary');
 
   function renderFailures() {
     if (!tbody) return;
@@ -40,6 +41,7 @@ export const REPORT_SCRIPTS = `
     var q = (searchInput && searchInput.value || '').toLowerCase();
     var cat = catSelect ? catSelect.value : '';
     var st = statusSelect ? statusSelect.value : '';
+    var isFiltered = Boolean(q || cat || st);
 
     var filtered = failures.filter(function (f) {
       if (cat && f.errorCategory !== cat) return false;
@@ -51,9 +53,25 @@ export const REPORT_SCRIPTS = `
       return true;
     });
 
+    var displayed = filtered.slice(0, 500);
+    if (summaryEl) {
+      var totalFailures = (report.summary && typeof report.summary.failedRequests === 'number')
+        ? report.summary.failedRequests
+        : failures.length;
+      var omitted = Math.max(0, totalFailures - failures.length);
+      var parts = ['Total failures: ' + totalFailures, 'Captured records: ' + failures.length];
+      if (omitted > 0) parts.push('Omitted records: ' + omitted);
+      if (isFiltered) {
+        parts.push('Showing ' + displayed.length + ' of ' + filtered.length + ' matching (' + failures.length + ' captured)');
+      } else {
+        parts.push('Showing ' + displayed.length + ' of ' + failures.length + ' captured failure records.');
+      }
+      summaryEl.textContent = parts.join(' | ');
+    }
+
     if (emptyEl) emptyEl.style.display = filtered.length === 0 ? 'block' : 'none';
 
-    filtered.slice(0, 500).forEach(function (f) {
+    displayed.forEach(function (f) {
       var tr = document.createElement('tr');
       var cells = [
         f.timestamp || '',

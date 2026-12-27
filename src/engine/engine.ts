@@ -1,6 +1,6 @@
 import { LoadTestConfigSchema, type LoadTestConfig, type LoadTestInput } from '../config/schema.js';
 import { MetricsCollector, type MetricsSummary } from '../metrics/collector.js';
-import { redactUrl } from '../reports/serializers.js';
+import { redactUrl, sanitizeErrorMessage } from '../reports/serializers.js';
 import type { FailureRecord, TimelineEvent } from '../reports/types.js';
 import { validateTargetSafety } from '../safety/validation.js';
 import { RateController } from '../traffic/rate-controller.js';
@@ -178,7 +178,7 @@ export class LoadTestEngine {
                 method: this.config.method,
                 statusCode: measurement.statusCode,
                 errorCategory: measurement.errorCategory ?? 'unknown',
-                errorMessage: measurement.errorMessage ?? 'Request failed',
+                errorMessage: sanitizeErrorMessage(measurement.errorMessage ?? 'Request failed'),
                 latencyMs: measurement.latencyMs,
               });
             }

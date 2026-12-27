@@ -200,4 +200,55 @@ describe('HTML Report Generator integration', () => {
       logSpy.mockRestore();
     }
   });
+
+  it('preserves previous valid report when overwrite fails during write or rename', async () => {
+    const outDir = path.join(tempRoot, 'transactional-overwrite');
+    const engine = new LoadTestEngine({
+      url: baseUrl,
+      users: 1,
+      rate: 10,
+      concurrency: 1,
+      durationMs: 500,
+      maxRequests: 1,
+    });
+    const result = await engine.run();
+    await generateReport(result, { outputDir: outDir });
+    const originalHtml = await readFile(path.join(outDir, 'index.html'), 'utf8');
+
+    // Simulate write failure during overwrite
+    await expect(
+      generateReport(result, {
+        outputDir: outDir,
+        overwrite: true,
+        fsHooks: {
+          writeFile: async () => {
+            throw new Error('Disk full');
+          },
+        },
+      }),
+    ).rejects.toThrow('Disk full');
+
+    expect(await readFile(path.join(outDir, 'index.html'), 'utf8')).toBe(originalHtml);
+
+    // Simulate rename failure when replacing targetDir (after backup rename succeeds)
+    let renameCalls = 0;
+    await expect(
+      generateReport(result, {
+        outputDir: outDir,
+        overwrite: true,
+        fsHooks: {
+          rename: async (src, dest) => {
+            renameCalls += 1;
+            if (renameCalls === 2) {
+              throw new Error('Rename failed');
+            }
+            const { rename } = await import('node:fs/promises');
+            return rename(src, dest);
+          },
+        },
+      }),
+    ).rejects.toThrow('Rename failed');
+
+    expect(await readFile(path.join(outDir, 'index.html'), 'utf8')).toBe(originalHtml);
+  });
 });

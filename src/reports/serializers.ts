@@ -66,3 +66,17 @@ export function redactUrl(urlString: string): string {
     return urlString;
   }
 }
+
+/**
+ * Sanitizes network/HTTP error messages by redacting embedded URLs and credential patterns
+ * while preserving error codes and diagnostic context.
+ */
+export function sanitizeErrorMessage(message: string): string {
+  let sanitized = message.replace(/https?:\/\/[^\s"'<>]+/gi, (match) => redactUrl(match));
+  sanitized = sanitized.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [REDACTED]');
+  sanitized = sanitized.replace(
+    /\b(token|access_token|api_key|apikey|client_secret|secret|password|passwd|signature|sig|cookie|session)=([^\s&;"']+)/gi,
+    '$1=[REDACTED]',
+  );
+  return sanitized;
+}

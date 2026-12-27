@@ -49,10 +49,12 @@ crowdly-reports/report-<timestamp>/
 - All untrusted strings are HTML-escaped and JSON is safely serialized to prevent script injection.
 - Reports are completely offline with zero external network dependencies.
 
-### Known Limitations
+### Known Limitations & Data Limits
 
-- Connection-only timeout is shared with the per-request `timeoutMs` via Node's native `fetch` `AbortSignal`.
-- Timeline/historical series are only populated when provided by the caller; otherwise an explicit empty state is shown.
+- **Failure capture & display limits:** The engine retains up to **1,000** detailed failure records (`capturedRecords`) in memory and exports all of them to `failures.json`. The HTML report table displays up to **500** matching records at a time and discloses total, captured, omitted, and displayed counts.
+- **Overwrite behavior:** Existing non-empty report directories are never overwritten by default. When `overwrite: true` is used programmatically, reports are generated in a temporary sibling directory and swapped via backup-and-replace.
+- **Timeline:** `timeline.json` currently records test lifecycle events (`Load test started`, `Load test finished`), not periodic throughput or latency samples.
+- **Connection timeout:** Connection-only timeout is shared with the per-request `timeoutMs` via Node's native `fetch` `AbortSignal`.
 
 ## License
 
