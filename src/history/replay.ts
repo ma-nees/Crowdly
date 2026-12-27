@@ -21,6 +21,16 @@ export class UnsupportedCmdArgumentError extends Error {
   }
 }
 
+export class UnsupportedPowerShellArgumentError extends Error {
+  constructor(reason: string) {
+    super(
+      `Cannot safely represent this replay argument for Windows PowerShell 5.1 (${reason}). ` +
+        'Use PowerShell 7.3+, --shell posix, or remove the trailing backslash/quotes.',
+    );
+    this.name = 'UnsupportedPowerShellArgumentError';
+  }
+}
+
 export function getReplayReportDir(reportPath: string): string {
   return path.basename(reportPath).toLowerCase() === 'index.html'
     ? path.dirname(reportPath)
@@ -66,7 +76,9 @@ export function buildReplayArgs(entry: HistoryEntry, reportDirOverride?: string)
  * Quotes a single argument for the target shell.
  *
  * - posix: single-quoted string with `'` escaped as `'\''`. Every other character is literal.
- * - powershell: single-quoted string with `'` escaped as `''`. Every other character (including `$` and `` ` ``) is literal.
+ * - powershell: single-quoted string with `'` escaped as `''`.
+ *   Refuses empty strings, embedded double quotes, and whitespace+trailing-backslash strings
+ *   because Windows PowerShell 5.1's legacy native argument binder corrupts or drops them.
  * - cmd: double-quoted string with trailing backslashes doubled for CommandLineToArgvW.
  *   Refuses `%`, `!`, `"`, and control characters because interactive cmd.exe cannot safely preserve them.
  */
@@ -83,7 +95,19 @@ export function quoteShellArg(arg: string, shell: ReplayShell): string {
 
   if (shell === 'powershell') {
     if (arg.length === 0) {
-      return "''";
+      throw new UnsupportedPowerShellArgumentError(
+        'empty strings are dropped by PowerShell 5.1 when calling native executables',
+      );
+    }
+    if (arg.includes('"')) {
+      throw new UnsupportedPowerShellArgumentError(
+        'embedded double quotes are corrupted by PowerShell 5.1 when calling native executables',
+      );
+    }
+    if (/\s/.test(arg) && arg.endsWith('\\')) {
+      throw new UnsupportedPowerShellArgumentError(
+        'whitespace combined with a trailing backslash escapes the closing quote synthesized by PowerShell 5.1',
+      );
     }
     if (SAFE_UNQUOTED_TOKEN.test(arg)) {
       return arg;

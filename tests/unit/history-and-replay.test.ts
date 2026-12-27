@@ -7,6 +7,7 @@ import {
   formatReplayCommand,
   quoteShellArg,
   UnsupportedCmdArgumentError,
+  UnsupportedPowerShellArgumentError,
 } from '../../src/history/replay.js';
 import { appendHistoryEntry, readHistory } from '../../src/history/storage.js';
 import { MAX_HISTORY_ENTRIES, type HistoryEntry } from '../../src/history/types.js';
@@ -108,10 +109,22 @@ describe('History storage & replay', () => {
     expect(quoteShellArg('*.txt?[a]~#', 'posix')).toBe("'*.txt?[a]~#'");
   });
 
-  it('quotes arguments for powershell and refuses unsafe CMD characters explicitly', () => {
-    expect(quoteShellArg('', 'powershell')).toBe("''");
-    expect(quoteShellArg("C:\\my dir\\it's $HOME `tick`\\", 'powershell')).toBe(
-      "'C:\\my dir\\it''s $HOME `tick`\\'",
+  it('quotes arguments for powershell and refuses PowerShell 5.1 and CMD unsafe characters explicitly', () => {
+    expect(quoteShellArg("C:\\my dir\\it's $HOME `tick`", 'powershell')).toBe(
+      "'C:\\my dir\\it''s $HOME `tick`'",
+    );
+    expect(() => quoteShellArg('', 'powershell')).toThrow(UnsupportedPowerShellArgumentError);
+    expect(() => quoteShellArg('has "quote"', 'powershell')).toThrow(
+      UnsupportedPowerShellArgumentError,
+    );
+    expect(() => quoteShellArg('C:\\reports\\folder with spaces\\', 'powershell')).toThrow(
+      UnsupportedPowerShellArgumentError,
+    );
+    expect(() => quoteShellArg('C:\\reports\\folder with spaces\\\\', 'powershell')).toThrow(
+      UnsupportedPowerShellArgumentError,
+    );
+    expect(() => quoteShellArg("C:\\reports\\it's a test\\", 'powershell')).toThrow(
+      UnsupportedPowerShellArgumentError,
     );
 
     expect(quoteShellArg('', 'cmd')).toBe('""');
@@ -133,6 +146,9 @@ describe('History storage & replay', () => {
       if (process.platform === 'win32') {
         const psArgs = [
           'http://localhost:3000/api?a=1&b=2',
+          'C:\\reports\\run\\',
+          'C:\\reports\\100% complete',
+          'C:\\reports\\special & characters',
           "C:\\my reports\\it's $HOME `tick`",
           '*.json?[0]~#',
         ];
