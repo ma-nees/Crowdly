@@ -29,6 +29,9 @@
   <a href="docs/openapi.md">OpenAPI Guide</a> ·
   <a href="docs/reports.md">HTML Reports</a> ·
   <a href="docs/safety.md">Safety &amp; Redaction</a> ·
+  <a href="MASTER-CHECKLIST-103.md">103-Item Checklist</a> ·
+  <a href="PHASE-IMPLEMENTATION-HISTORY.md">Phase History</a> ·
+  <a href="V1.0.0-AUDIT-REPORT.md">v1.0.0 Audit</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
   <a href="docs/index.md">All Docs</a>
 </p>
