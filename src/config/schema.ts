@@ -202,6 +202,18 @@ export const LoadTestConfigSchema = z
       .min(SAFETY_LIMITS.minTimeoutMs, `Timeout must be at least ${SAFETY_LIMITS.minTimeoutMs}ms`)
       .max(SAFETY_LIMITS.maxTimeoutMs, `Timeout cannot exceed ${SAFETY_LIMITS.maxTimeoutMs}ms`)
       .default(DEFAULT_CONFIG.timeoutMs),
+    connectTimeoutMs: z
+      .number()
+      .int()
+      .min(
+        SAFETY_LIMITS.minTimeoutMs,
+        `Connect timeout must be at least ${SAFETY_LIMITS.minTimeoutMs}ms`,
+      )
+      .max(
+        SAFETY_LIMITS.maxTimeoutMs,
+        `Connect timeout cannot exceed ${SAFETY_LIMITS.maxTimeoutMs}ms`,
+      )
+      .optional(),
     authorized: z.boolean().default(DEFAULT_CONFIG.authorized),
     allowPrivate: z.boolean().default(false),
     environment: TargetEnvironmentSchema.default('development'),

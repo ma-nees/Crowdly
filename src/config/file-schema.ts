@@ -127,6 +127,7 @@ export const CrowdlyConfigFileSchema = z
           .max(SAFETY_LIMITS.maxRequests)
           .default(DEFAULT_CONFIG.maxRequests),
         timeout: TimeoutDurationSchema.default('10s'),
+        connectTimeout: TimeoutDurationSchema.optional(),
       })
       .strict()
       .default({

@@ -76,7 +76,7 @@ describe('OpenAPI test planner', () => {
             post: {
               requestBody: {
                 required: true,
-                content: { 'multipart/form-data': {} },
+                content: { 'application/octet-stream': {} },
               },
               responses: { '200': { description: 'OK' } },
             },

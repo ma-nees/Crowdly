@@ -59,6 +59,7 @@ interface TestCommandOptions {
   thresholdJson?: boolean;
   maxRequests?: string;
   timeout?: string;
+  connectTimeout?: string;
   method?: string;
   header?: string[];
   body?: string;
@@ -269,6 +270,10 @@ export function registerTestCommand(program: Command): void {
       String(DEFAULT_CONFIG.maxRequests),
     )
     .option('-t, --timeout <duration>', 'Per-request timeout (e.g. 10s)', '10s')
+    .option(
+      '--connect-timeout <duration>',
+      'Independent connection-establishment timeout (e.g. 2s)',
+    )
     .option('-m, --method <method>', 'HTTP method (GET, POST, PUT, PATCH, DELETE)', 'GET')
     .option('-H, --header <header...>', 'Custom HTTP header in "Name: Value" format (repeatable)')
     .option('-b, --body <json>', 'JSON request body string')
@@ -672,6 +677,11 @@ export function registerTestCommand(program: Command): void {
             ? (options.timeout ?? '10s')
             : (cfg?.limits.timeout ?? options.timeout ?? '10s'),
         );
+        const rawConnectTimeout = isCli('connectTimeout')
+          ? options.connectTimeout
+          : cfg?.limits.connectTimeout;
+        const connectTimeoutMs =
+          rawConnectTimeout !== undefined ? parseDurationMs(rawConnectTimeout) : undefined;
         const authorized = isCli('authorized')
           ? Boolean(options.authorized)
           : Boolean(cfg?.target.authorized ?? options.authorized);
@@ -709,6 +719,7 @@ export function registerTestCommand(program: Command): void {
           thresholds,
           maxRequests,
           timeoutMs,
+          connectTimeoutMs,
           authorized,
           allowPrivate,
           environment,

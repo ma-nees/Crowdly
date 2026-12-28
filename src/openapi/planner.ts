@@ -442,11 +442,18 @@ export async function buildOpenApiTestPlan(options: OpenApiPlanOptions): Promise
       }
     }
 
+    let opBody: unknown = method !== 'GET' ? options.body : undefined;
     if (ep.requestBody) {
+      const lowerTypes = ep.requestBody.contentTypes.map((ct) => ct.toLowerCase());
       const supportsJson =
-        ep.requestBody.contentTypes.length === 0 ||
-        ep.requestBody.contentTypes.some((ct) => ct.toLowerCase().includes('application/json'));
-      if (!supportsJson) {
+        lowerTypes.length === 0 || lowerTypes.some((ct) => ct.includes('application/json'));
+      const supportsFormUrlEncoded = lowerTypes.some((ct) =>
+        ct.includes('application/x-www-form-urlencoded'),
+      );
+      const supportsTextPlain = lowerTypes.some((ct) => ct.includes('text/plain'));
+      const supportsMultipart = lowerTypes.some((ct) => ct.includes('multipart/form-data'));
+
+      if (!supportsJson && !supportsFormUrlEncoded && !supportsTextPlain && !supportsMultipart) {
         skipped.push({
           method,
           path: ep.path,
@@ -464,6 +471,61 @@ export async function buildOpenApiTestPlan(options: OpenApiPlanOptions): Promise
         });
         continue;
       }
+
+      if (method !== 'GET' && options.body !== undefined && !supportsJson) {
+        const hasContentType = Object.keys(opHeaders).some(
+          (k) => k.toLowerCase() === 'content-type',
+        );
+        if (supportsFormUrlEncoded) {
+          if (typeof options.body === 'string') {
+            opBody = options.body;
+          } else if (isPlainObject(options.body)) {
+            const formParams = new URLSearchParams();
+            for (const [k, v] of Object.entries(options.body)) {
+              if (v === undefined || v === null) continue;
+              if (Array.isArray(v)) {
+                for (const item of v) {
+                  if (item !== undefined && item !== null) {
+                    formParams.append(k, String(item));
+                  }
+                }
+              } else {
+                formParams.append(k, String(v));
+              }
+            }
+            opBody = formParams.toString();
+          }
+          if (!hasContentType) {
+            opHeaders['Content-Type'] = 'application/x-www-form-urlencoded';
+          }
+        } else if (supportsMultipart) {
+          const fd = new FormData();
+          if (isPlainObject(options.body)) {
+            for (const [k, v] of Object.entries(options.body)) {
+              if (v === undefined || v === null) continue;
+              if (Array.isArray(v)) {
+                for (const item of v) {
+                  if (item !== undefined && item !== null) {
+                    fd.append(k, String(item));
+                  }
+                }
+              } else {
+                fd.append(k, String(v));
+              }
+            }
+          }
+          opBody = fd;
+          // Never set a manual Content-Type boundary for multipart/form-data
+          for (const k of Object.keys(opHeaders)) {
+            if (k.toLowerCase() === 'content-type') delete opHeaders[k];
+          }
+        } else if (supportsTextPlain) {
+          opBody = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
+          if (!hasContentType) {
+            opHeaders['Content-Type'] = 'text/plain; charset=utf-8';
+          }
+        }
+      }
     }
 
     const qs = queryParams.toString();
@@ -476,7 +538,7 @@ export async function buildOpenApiTestPlan(options: OpenApiPlanOptions): Promise
       operationId: ep.operationId,
       tags: ep.tags,
       headers: opHeaders,
-      body: method !== 'GET' ? options.body : undefined,
+      body: opBody,
       sensitiveQueryParams: opSensitiveQueryParams,
     });
   }
