@@ -1,6 +1,5 @@
 <div align="center">
 
-<img src="assets/crowdly-banner.svg" alt="Crowdly — HTTP Load Testing & OpenAPI Performance CLI" width="100%" />
 <img src="assets/crowdly-banner.svg" alt="Crowdly — HTTP Load Testing &amp; OpenAPI Performance CLI" width="100%" />
 
 <br />
@@ -19,7 +18,6 @@
 </p>
 
 <p>
-  A developer-focused HTTP load testing and OpenAPI performance analysis CLI for local and authorized deployed APIs — with live terminal telemetry, transactional offline HTML/JSON reports, reusable configs, and strict secret redaction.
   A developer-focused HTTP load testing and OpenAPI performance-analysis CLI for local and authorized deployed APIs — with explicit traffic shaping, live terminal telemetry, transactional offline HTML/JSON reports, and strict secret redaction.
 </p>
 
