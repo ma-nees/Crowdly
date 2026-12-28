@@ -1,154 +1,171 @@
-# CLI Reference
+# CLI Reference (Crowdly v1.0.0)
 
-![Crowdly CLI Command Deck](../assets/cli-command-deck.svg)
-
-Crowdly exposes six top-level commands under `crowdly` (or `node dist/cli/index.js` when running from a local build):
+Crowdly exposes seven top-level commands under `crowdly`:
 
 ```text
 crowdly [options] [command]
-  init      Create a default crowdly.config.json configuration file
-  test      Run an HTTP load test against a target URL, config, or OpenAPI spec
-  config    Validate and inspect Crowdly configuration files
-  history   Show recent Crowdly load test runs
-  replay    Reconstruct and optionally re-run a previous load test from history
-  openapi   Import and inspect local OpenAPI 3.0.x / 3.1.x specifications
+  init [options]         Create a default crowdly.config.json configuration file
+  test [options] [url]   Run an HTTP load test against a target URL, config, profile, or OpenAPI spec
+  config                 Validate, inspect, export, and generate commands from configuration files
+  history [options]      Show recent Crowdly load test runs
+  replay [options] [id]  Reconstruct and optionally re-run a previous load test from history
+  openapi                Import and inspect local OpenAPI 3.0.x / 3.1.x specifications
+  profile                Manage named Crowdly test configuration profiles
 ```
 
-Global options: `-v, --version`, `-h, --help`.
+Global flags: `-v, --version` (outputs `1.0.0`), `-h, --help`.
+
+---
+
+## Exit Codes
+
+| Code | Meaning                                                                                                                   |
+| ---- | ------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | Success (all configured CI/SLO thresholds passed, or no thresholds configured).                                           |
+| `1`  | Execution error (invalid configuration/flags, safety/SSRF rejection, missing OpenAPI parameter, or report-write failure). |
+| `2`  | Performance threshold failure (`THRESHOLD_FAILED_EXIT_CODE`: test completed, but one or more CI/SLO gates failed).        |
 
 ---
 
 ## `crowdly init`
 
-Creates a default `crowdly.config.json` without overwriting an existing file unless `--force` is passed.
+Creates a default `crowdly.config.json` without overwriting existing files unless `--force` is passed.
 
 ```bash
 crowdly init
+crowdly init --interactive
 crowdly init --output ./configs/api.config.json --force
 ```
 
-| Option                | Default               | Description                              |
-| --------------------- | --------------------- | ---------------------------------------- |
-| `-f, --force`         | `false`               | Overwrite an existing configuration file |
-| `-o, --output <path>` | `crowdly.config.json` | Destination file path                    |
+| Option                | Default               | Description                                     |
+| --------------------- | --------------------- | ----------------------------------------------- |
+| `-f, --force`         | `false`               | Overwrite an existing configuration file        |
+| `-o, --output <path>` | `crowdly.config.json` | Destination file path                           |
+| `-i, --interactive`   | `false`               | Launch the interactive TTY configuration wizard |
 
 ---
 
 ## `crowdly test [url]`
 
-Executes an HTTP load test against a direct URL, a `--config` file, or a local OpenAPI `--spec` file.
+Executes an HTTP load test against a target URL, `--config` file, `--profile`, or local OpenAPI `--spec` file. When invoked with no target arguments on an interactive TTY (outside CI), Crowdly launches the guided wizard.
 
-```bash
-# Direct URL test
-crowdly test http://localhost:3000/api/health --users 20 --rate 10 --duration 15s
-
-# Config-driven test with CLI overrides
-crowdly test --config crowdly.config.json --mode stress --rate 50 --report ./crowdly-reports/run-1
-
-# Concurrent OpenAPI test
-crowdly test --spec ./openapi.yaml --tag users --param limit=10 --concurrent --no-progress
-```
-
-### Target & OpenAPI Options
+### Target & Mode Options
 
 | Option                    | Default | Description                                                           |
 | ------------------------- | ------- | --------------------------------------------------------------------- |
 | `--config <path>`         | —       | Path to `crowdly.config.json`                                         |
-| `--spec <path>`           | —       | Path to local OpenAPI 3.0.x / 3.1.x JSON or YAML file                 |
+| `--profile <name>`        | —       | Load a saved configuration profile by name                            |
+| `-i, --interactive`       | `false` | Launch the interactive guided test wizard                             |
+| `--spec <path>`           | —       | Path to local OpenAPI 3.0.x / 3.1.x JSON or YAML specification        |
 | `--server <url>`          | —       | Override server base URL for OpenAPI load tests                       |
 | `--tag <tag...>`          | —       | Filter OpenAPI operations by tag (repeatable)                         |
 | `--include <selector...>` | —       | Include operations (`path`, `operationId`, or `METHOD:path`)          |
 | `--exclude <selector...>` | —       | Exclude operations (`path`, `operationId`, or `METHOD:path`)          |
-| `--param <name=value...>` | —       | Parameter value for OpenAPI path, query, header, or cookie parameters |
+| `--param <name=value...>` | —       | Parameter value for OpenAPI path, query, header, or cookie params     |
 | `--concurrent`            | `false` | Execute selected OpenAPI operations concurrently in one weighted pool |
 
-### Load & Traffic Options
+### Traffic, Delay & Retry Options
 
-| Option                        | Default  | Description                                                              |
-| ----------------------------- | -------- | ------------------------------------------------------------------------ |
-| `-u, --users <number>`        | `10`     | Ramped concurrency ceiling (virtual user slots; not persistent sessions) |
-| `-r, --rate <number>`         | `10`     | Target requests per second (RPS)                                         |
-| `-c, --concurrency <number>`  | `10`     | Maximum simultaneous in-flight connections                               |
-| `-d, --duration <duration>`   | `10s`    | Test duration (`ms`, `s`, `m`, `h`)                                      |
-| `--ramp-up <duration>`        | `0s`     | Linear ramp-up duration (`ms`, `s`, `m`, `h`)                            |
-| `--ramp-down <duration>`      | `0s`     | Linear ramp-down duration (`ms`, `s`, `m`, `h`)                          |
-| `--mode <mode>`               | `normal` | Traffic mode: `normal`, `stress`, `spike`, or `custom`                   |
-| `-n, --max-requests <number>` | `10000`  | Maximum total requests                                                   |
-| `-t, --timeout <duration>`    | `10s`    | Per-request timeout                                                      |
+| Option                         | Default  | Description                                                      |
+| ------------------------------ | -------- | ---------------------------------------------------------------- |
+| `-u, --users <number>`         | `10`     | Ramped concurrency ceiling (virtual user slots; max `5,000`)     |
+| `-r, --rate <number>`          | `10`     | Target requests per second (RPS; max `5,000`)                    |
+| `-c, --concurrency <number>`   | `10`     | Maximum simultaneous in-flight connections (max `1,000`)         |
+| `-d, --duration <duration>`    | `10s`    | Test duration (`ms`, `s`, `m`, `h`; max `1h`)                    |
+| `--ramp-up <duration>`         | `0s`     | Ramp-up duration (`0 <= rampUp + rampDown <= duration`)          |
+| `--ramp-down <duration>`       | `0s`     | Ramp-down duration                                               |
+| `--mode <mode>`                | `normal` | Traffic mode: `normal`, `stress`, `spike`, or `custom`           |
+| `--delay <duration>`           | `0s`     | Fixed or minimum per-request delay (max `60s`)                   |
+| `--delay-max <duration>`       | —        | Maximum bounded random per-request delay                         |
+| `-n, --max-requests <number>`  | `10000`  | Maximum total requests (max `1,000,000`)                         |
+| `-t, --timeout <duration>`     | `10s`    | Per-request total timeout (`100ms`–`120s`)                       |
+| `--connect-timeout <duration>` | —        | Independent connection-establishment timeout (`100ms`–`120s`)    |
+| `--retries <number>`           | `0`      | Maximum retries for safe/idempotent requests (max `5`)           |
+| `--retry-backoff <duration>`   | `100ms`  | Base exponential retry backoff                                   |
+| `--retry-unsafe`               | `false`  | Allow retrying unsafe methods (`POST`, `PUT`, `PATCH`, `DELETE`) |
 
-### HTTP, Safety & Output Options
+### HTTP & Authentication Options
 
-| Option                     | Default | Description                                               |
-| -------------------------- | ------- | --------------------------------------------------------- |
-| `-m, --method <method>`    | `GET`   | HTTP method (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`)     |
-| `-H, --header <header...>` | —       | Custom HTTP header in `"Name: Value"` format (repeatable) |
-| `-b, --body <json>`        | —       | Request body string (parsed as JSON when valid)           |
-| `--authorized`             | `false` | Confirm authorization to test a non-localhost target      |
-| `--no-progress`            | `false` | Disable the live terminal dashboard                       |
-| `--report [dir]`           | —       | Generate offline HTML and JSON reports                    |
+| Option                      | Default | Description                                                                     |
+| --------------------------- | ------- | ------------------------------------------------------------------------------- |
+| `-m, --method <method>`     | `GET`   | HTTP method (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`)                           |
+| `-H, --header <header...>`  | —       | Custom HTTP header in `"Name: Value"` format (repeatable)                       |
+| `-b, --body <json>`         | —       | JSON request body string                                                        |
+| `--payload-file <path>`     | —       | External payload file (`.json`, `.txt`, `.form`, `.urlencoded`; max `5 MB`)     |
+| `--bearer <token>`          | —       | Bearer token for `Authorization` header (redacted from logs/history)            |
+| `--api-key <keyOrName=val>` | —       | API key header value (`X-API-Key`) or `Name=Value` (redacted from logs/history) |
+
+### Safety & Production Safeguards
+
+| Option                 | Default       | Description                                                                                    |
+| ---------------------- | ------------- | ---------------------------------------------------------------------------------------------- |
+| `--authorized`         | `false`       | Confirm authorization to test a non-localhost target                                           |
+| `--allow-private`      | `false`       | Permit private/internal IP ranges (requires `--authorized`; cloud metadata IPs remain blocked) |
+| `--env <environment>`  | `development` | Target environment (`development`, `staging`, `production`)                                    |
+| `--confirm-production` | `false`       | Required alongside `--authorized` when `--env production` is set                               |
+
+### CI/SLO Threshold Gates & Output Options
+
+| Option                         | Default | Description                                                                    |
+| ------------------------------ | ------- | ------------------------------------------------------------------------------ |
+| `--max-error-rate <percent>`   | —       | Fail with exit code `2` if error rate exceeds percent (`0`–`100`)              |
+| `--min-rps <rps>`              | —       | Fail with exit code `2` if achieved RPS is below value                         |
+| `--max-avg-latency <duration>` | —       | Fail with exit code `2` if average latency exceeds duration                    |
+| `--max-p95 <duration>`         | —       | Fail with exit code `2` if P95 latency exceeds duration                        |
+| `--max-p99 <duration>`         | —       | Fail with exit code `2` if P99 latency exceeds duration                        |
+| `--min-success <count>`        | —       | Fail with exit code `2` if successful requests are below count                 |
+| `--threshold-json`             | `false` | Print machine-readable JSON threshold evaluation                               |
+| `--no-progress`                | `false` | Disable the live terminal dashboard                                            |
+| `--report [dir]`               | —       | Generate offline `index.html`, `report.json`, `failures.json`, `timeline.json` |
+| `--report-zip`                 | `false` | Package the report directory into `crowdly-report.zip`                         |
 
 ---
 
 ## `crowdly config`
 
-Validates or inspects `crowdly.config.json` files (defaults to `crowdly.config.json` in the current directory).
-
 ```bash
 crowdly config validate [path]
 crowdly config show [path]
+crowdly config export <output> [--config <path> | --profile <name>] [--force]
+crowdly config command [path] [--shell posix|powershell|cmd] [--copy]
 ```
 
-`crowdly config show` automatically redacts sensitive headers, URL userinfo/query secrets, and request bodies before printing.
+- `export` validates the config and strips secrets by default.
+- `command` emits a reproducible, secret-free CLI command using `$CROWDLY_BEARER_TOKEN` / `$CROWDLY_API_KEY` placeholders and optionally copies it to the system clipboard.
 
 ---
 
-## `crowdly history`
+## `crowdly profile`
 
-Lists recent runs stored in `~/.crowdly/history.json` (or `CROWDLY_HISTORY_PATH`, capped at `50` entries).
+Manage named configurations stored in `~/.crowdly/profiles/` (override with `CROWDLY_PROFILES_DIR`). Secrets are redacted automatically when saving.
 
 ```bash
-crowdly history
-crowdly history --limit 20
+crowdly profile save staging-api --config crowdly.config.json [--force]
+crowdly profile save local-smoke --url http://localhost:3000/health --method GET
+crowdly profile list
+crowdly profile show staging-api
+crowdly profile delete staging-api
 ```
-
-| Option                 | Default | Description                                  |
-| ---------------------- | ------- | -------------------------------------------- |
-| `-l, --limit <number>` | `10`    | Maximum number of history entries to display |
 
 ---
 
-## `crowdly replay [id]`
-
-Reconstructs a secret-free `crowdly test` command from history. Defaults to the most recent entry when `[id]` is omitted.
+## `crowdly history` & `crowdly replay`
 
 ```bash
-crowdly replay --dry-run
-crowdly replay abc12345 --dry-run --shell powershell
-crowdly replay abc12345 --execute --authorized --report ./crowdly-reports/replay-1
+crowdly history [--limit 10]
+crowdly replay [id] --dry-run [--shell posix|powershell|cmd] [--copy]
+crowdly replay [id] --execute [--authorized] [--report <dir>]
 ```
 
-| Option            | Default | Description                                                |
-| ----------------- | ------- | ---------------------------------------------------------- |
-| `--dry-run`       | `false` | Print the reconstructed command without executing          |
-| `--execute`       | `false` | Explicitly confirm execution                               |
-| `--authorized`    | `false` | Freshly confirm authorization for non-localhost targets    |
-| `--report <dir>`  | —       | Fresh report output directory                              |
-| `--shell <shell>` | `posix` | Target shell quoting format (`posix`, `powershell`, `cmd`) |
-
-> [!IMPORTANT]
-> History never stores headers, request bodies, or `--authorized` flags. Replaying a non-localhost or authenticated target requires passing `--authorized` and any credentials freshly.
+History is stored in `~/.crowdly/history.json` (override with `CROWDLY_HISTORY_PATH`, capped at 50 entries) and never stores headers, bodies, or `--authorized` flags.
 
 ---
 
-## `crowdly openapi inspect <path>`
-
-Validates and inspects a local OpenAPI 3.0.x or 3.1.x JSON or YAML specification.
+## `crowdly openapi inspect`
 
 ```bash
 crowdly openapi inspect ./openapi.yaml
 crowdly openapi inspect ./openapi.yaml --json
 ```
 
-| Option   | Default | Description                            |
-| -------- | ------- | -------------------------------------- |
-| `--json` | `false` | Emit structured JSON inspection output |
+Validates local OpenAPI 3.0.x / 3.1.x JSON or YAML specifications while rejecting remote `$ref` URIs and symlink escapes.

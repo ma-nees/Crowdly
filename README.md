@@ -173,80 +173,53 @@ Passing `--report [dir]` generates four synchronized files (`index.html`, `repor
   <img src="assets/report-preview.svg" alt="Crowdly Offline HTML Report Preview" width="92%" />
 </p>
 
-- **Zero external dependencies:** Opens directly via `file://` with dark/light theme support and one-click JSON export.
-- **Combined OpenAPI reports:** Multi-operation `--spec` runs include an **Operations Breakdown**, **Skipped Operations**, and an explicit **Execution Mode: Sequential** disclosure.
-- **Zero external dependencies:** Opens directly via `file://` with dark/light theme support and one-click `report.json` export.
+- **Zero external dependencies:** Opens directly via `file://` with dark/light theme support, print CSS, and one-click `report.json` export.
 - **Combined OpenAPI reports:** Multi-operation sequential `--spec` runs include an **Operations Breakdown**, **Skipped Operations**, and an explicit **Execution Mode: Sequential** disclosure.
 - **Failure investigation:** Filter captured failures by search query, error category (`http_3xx`, `http_4xx`, `http_5xx`, `timeout`, `connection_refused`, `dns_error`, `tls_error`), or HTTP status code.
+- **Shareable ZIP bundles:** Pass `--report-zip` to package all four report files into `crowdly-report.zip`.
 
 ---
-
-## CLI Commands & Capabilities
 
 ## CLI Commands
 
-| Command                           | Purpose                                                        | Documentation                                            |
-| --------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------- |
-| `crowdly init`                    | Create a default `crowdly.config.json` (`--force`, `--output`) | [CLI Reference](docs/cli-reference.md#crowdly-init)      |
-| `crowdly test [url]`              | Run an HTTP load test via URL, `--config`, or `--spec`         | [CLI Reference](docs/cli-reference.md#crowdly-test-url)  |
-| `crowdly config validate \| show` | Validate config schema or inspect with secrets redacted        | [Configuration](docs/configuration.md)                   |
-| `crowdly history`                 | List recent runs from `~/.crowdly/history.json`                | [CLI Reference](docs/cli-reference.md#crowdly-history)   |
-| `crowdly replay [id]`             | Reconstruct safe `posix`, `powershell`, or `cmd` commands      | [CLI Reference](docs/cli-reference.md#crowdly-replay-id) |
-| `crowdly openapi inspect <path>`  | Validate and inspect local OpenAPI 3.0.x / 3.1.x specs         | [OpenAPI Guide](docs/openapi.md)                         |
+| Command                                                | Purpose                                                                       | Documentation                                                          |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `crowdly init [--interactive]`                         | Create a default or guided `crowdly.config.json` (`--force`, `--output`)      | [CLI Reference](docs/cli-reference.md#crowdly-init)                    |
+| `crowdly test [url]`                                   | Run load tests via URL, `--config`, `--profile`, `--spec`, or `--interactive` | [CLI Reference](docs/cli-reference.md#crowdly-test-url)                |
+| `crowdly config validate \| show \| export \| command` | Validate, inspect, export secret-free JSON, or generate copyable commands     | [CLI Reference](docs/cli-reference.md#crowdly-config)                  |
+| `crowdly profile save \| list \| show \| delete`       | Manage named, secret-redacted configuration profiles                          | [CLI Reference](docs/cli-reference.md#crowdly-profile)                 |
+| `crowdly history`                                      | List recent runs from `~/.crowdly/history.json`                               | [CLI Reference](docs/cli-reference.md#crowdly-history--crowdly-replay) |
+| `crowdly replay [id]`                                  | Reconstruct safe `posix`, `powershell`, or `cmd` commands (`--copy`)          | [CLI Reference](docs/cli-reference.md#crowdly-history--crowdly-replay) |
+| `crowdly openapi inspect <path>`                       | Validate and inspect local OpenAPI 3.0.x / 3.1.x specs                        | [OpenAPI Guide](docs/openapi.md)                                       |
 
-Supported HTTP methods: `GET`, `POST`, `PUT`, `PATCH`, `DELETE` (with custom headers, JSON bodies, manual redirect handling, and per-request timeouts).
+Supported HTTP methods: `GET`, `POST`, `PUT`, `PATCH`, `DELETE` with custom headers, JSON/text/form/multipart payloads, `--payload-file`, `--bearer`/`--api-key`, retries/backoff, independent `--connect-timeout`, and manual redirects.
+
+### Exit Codes
+
+- `0` — Success (and all CI/SLO thresholds passed).
+- `1` — Execution, configuration, safety/SSRF, or report-write error.
+- `2` — CI/SLO threshold gate failure (`--max-error-rate`, `--min-rps`, `--max-avg-latency`, `--max-p95`, `--max-p99`, `--min-success`).
 
 ---
-
-## Safety Mechanisms & Known Limitations
 
 ## Safety Guardrails & Known Limitations
 
 Crowdly enforces strict guardrails by default ([docs/safety.md](docs/safety.md)):
 
-- **Authorization gate:** Only `localhost`, `127.0.0.1`, `::1`, and `[::1]` run without `--authorized`.
-- **Hard limits (`SAFETY_LIMITS`):** Caps at `5,000` users, `5,000` RPS, `1,000` concurrency, `1h` duration, `1,000,000` requests, and `100ms`–`120s` timeouts.
+- **Authorization & production gates:** Only `localhost`, `127.0.0.1`, `::1`, and `[::1]` run without `--authorized`. Marking `--env production` additionally requires `--confirm-production`.
+- **DNS-pinned SSRF protection:** Resolves and validates every IPv4/IPv6 address inside the `node:http` / `node:https` socket lookup hook (mitigating DNS rebinding), blocks cloud metadata (`169.254.169.254`, `metadata.google.internal`), and requires `--allow-private` for private/link-local IPs.
+- **Hard limits (`SAFETY_LIMITS`):** Caps at `5,000` users, `5,000` RPS, `1,000` concurrency, `1h` duration, `1,000,000` requests, `60s` delays, `5` retries, `5 MB` payload files, and `100ms`–`120s` timeouts.
 - **OpenAPI isolation:** Rejects remote specs/refs, enforces lexical + `realpath` symlink containment, and uses `Object.hasOwn()` for JSON Pointers.
-- **Secret redaction:** Redacts sensitive headers, URL userinfo, Bearer/Basic tokens, and standard or custom query `apiKey` names across logs, dashboard, reports, and history.
+- **Secret redaction:** Redacts sensitive headers, URL userinfo, Bearer/Basic tokens, and standard or custom query `apiKey` names across logs, dashboard, reports, profiles, exports, and history.
 
 ### Known Limitations
 
-- **Latency sample retention:** Exact latency percentiles (`avg`, `p50`, `p90`, `p95`, `p99`) retain per-request latency samples in memory, so memory usage increases with total requests. Failure (`1,000` captured / `500` HTML table rows) and timeline (`500` events) limits are separate.
-- **Sequential OpenAPI execution:** Multi-operation `--spec` runs execute operations sequentially rather than concurrently.
-- **Lifecycle timeline:** `timeline.json` records start and finish lifecycle events rather than periodic time-series samples.
-- **Shared timeout:** Connection timeout shares `timeoutMs` via Node's native `fetch` `AbortSignal`.
+- **Bounded latency reservoir:** `MetricsCollector` retains up to `10,000` latency samples using Algorithm R reservoir sampling (`min`/`max`/`avg` remain exact; percentiles above `10,000` requests are marked `isApproximate: true`). Failure (`1,000` captured / `500` HTML rows) and timeline (`3,600` buckets / `500` events) caps are separate.
 - **Sequential default for OpenAPI:** Multi-operation `--spec` runs execute sequentially by default unless `--concurrent` is passed.
-- **Lifecycle & stage timeline:** `timeline.json` records start, stage transition, and finish events rather than periodic time-series metric buckets.
-- **Shared timeout:** Connection and response timeout share `timeoutMs` via Node's native `fetch` `AbortSignal`.
 
 ---
 
-## Project Structure
-
 ## Documentation Map
-
-```text
-crowdly/
-├── assets/                 # SVG branding, architecture, and preview visuals
-├── docs/                   # Detailed CLI, config, OpenAPI, safety, and report guides
-├── src/
-│   ├── cli/                # Commander program and entrypoint
-│   ├── commands/           # init, test, config, history, replay, openapi
-│   ├── config/             # Defaults, SAFETY_LIMITS, Zod schemas, loader
-│   ├── dashboard/          # ANSI-safe terminal dashboard and formatters
-│   ├── engine/             # LoadTestEngine and HTTP request executor
-│   ├── history/            # History storage, recorder, and cross-shell replay
-│   ├── metrics/            # MetricsCollector and nearest-rank percentiles
-│   ├── openapi/            # Loader, validator, LocalRefResolver, inspector, planner
-│   ├── reports/            # Combined results, insights, serializers, transactional HTML/JSON
-│   ├── safety/             # Target safety validation and header redaction
-│   └── traffic/            # RateController (RPS pacing and VU ramp-up)
-├── tests/                  # Unit and integration test suites (Vitest)
-├── CHANGELOG.md
-├── CONTRIBUTING.md
-├── SECURITY.md
-└── ROADMAP.md
-```
 
 | Guide                                      | Audience              | Summary                                                                      |
 | ------------------------------------------ | --------------------- | ---------------------------------------------------------------------------- |
