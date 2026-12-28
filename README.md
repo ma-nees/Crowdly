@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/crowdly-banner.svg" alt="Crowdly — HTTP Load Testing &amp; OpenAPI Performance CLI" width="100%" />
+<img src="assets/crowdly-banner.svg?v=1.0.0" alt="Crowdly — HTTP Load Testing &amp; OpenAPI Performance CLI" width="100%" />
 
 <br />
 
