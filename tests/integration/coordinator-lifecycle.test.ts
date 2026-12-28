@@ -206,4 +206,86 @@ describe('Coordinator execution lifecycle integration', () => {
       await coord.close();
     }
   });
+
+  it('rejects missing/empty/malformed executionId on worker /cancel even when idle', async () => {
+    const secret = 'idle-validate-secret';
+    const worker = await startWorkerServer({
+      workerId: 'w-idle',
+      region: 'local',
+      sharedSecret: secret,
+    });
+    try {
+      for (const body of ['{}', '{"executionId":""}', 'not-json']) {
+        const res = await fetch(`${worker.url}/cancel`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Crowdly-Signature': signWorkerPayload(body, secret),
+          },
+          body,
+        });
+        expect(res.status).toBe(400);
+      }
+
+      const valid = JSON.stringify({ executionId: 'exec-valid-idle' });
+      const okRes = await fetch(`${worker.url}/cancel`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Crowdly-Signature': signWorkerPayload(valid, secret),
+        },
+        body: valid,
+      });
+      expect(okRes.status).toBe(200);
+      expect(await okRes.json()).toEqual({ ok: true, cancelled: false });
+    } finally {
+      await worker.close();
+    }
+  });
+
+  it('expires pending cancellations after TTL using injectable clock', async () => {
+    let fakeNow = 1_000_000;
+    const secret = 'ttl-secret';
+    const coord = await startCoordinatorServer({
+      sharedSecret: secret,
+      pendingCancelTtlMs: 30_000,
+      now: () => fakeNow,
+    });
+
+    try {
+      const cancelPayload = JSON.stringify({ executionId: 'exec-ttl-1' });
+      const cancelRes = await fetch(`${coord.url}/executions/exec-ttl-1/cancel`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Crowdly-Signature': signWorkerPayload(cancelPayload, secret),
+        },
+        body: cancelPayload,
+      });
+      expect(cancelRes.status).toBe(202);
+
+      // Advance past TTL: pending cancellation must be expired and NOT return cancelled
+      fakeNow += 30_001;
+      const execPayload = JSON.stringify({
+        executionId: 'exec-ttl-1',
+        url: 'http://127.0.0.1:9999/test',
+        users: 1,
+        rate: 10,
+        durationMs: 1_000,
+        maxRequests: 1,
+      });
+      const execRes = await fetch(`${coord.url}/executions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Crowdly-Signature': signWorkerPayload(execPayload, secret),
+        },
+        body: execPayload,
+      });
+      // No workers registered -> 409 (not 200 cancelled!) proving expired entry was pruned
+      expect(execRes.status).toBe(409);
+    } finally {
+      await coord.close();
+    }
+  });
 });

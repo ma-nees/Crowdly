@@ -100,10 +100,6 @@ export function startWorkerServer(options: WorkerServerOptions): Promise<WorkerH
         sendJson(res, 401, { error: 'Invalid or missing X-Crowdly-Signature' });
         return;
       }
-      if (!activeAbort) {
-        sendJson(res, 200, { ok: true, cancelled: false });
-        return;
-      }
       let requestedExecutionId: string | undefined;
       try {
         const parsed = JSON.parse(raw || '{}') as { executionId?: unknown };
@@ -118,8 +114,12 @@ export function startWorkerServer(options: WorkerServerOptions): Promise<WorkerH
         sendJson(res, 400, {
           ok: false,
           cancelled: false,
-          error: 'executionId is required to cancel an active execution',
+          error: 'executionId is required to cancel an execution',
         });
+        return;
+      }
+      if (!activeAbort) {
+        sendJson(res, 200, { ok: true, cancelled: false });
         return;
       }
       if (activeExecutionId !== undefined && requestedExecutionId !== activeExecutionId) {

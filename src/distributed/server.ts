@@ -25,6 +25,8 @@ export interface CoordinatorServerOptions {
   port?: number;
   host?: string;
   sharedSecret: string;
+  pendingCancelTtlMs?: number;
+  now?: () => number;
 }
 
 export interface CoordinatorHandle {
@@ -70,8 +72,18 @@ export function startCoordinatorServer(
     string,
     { status: 'running' | 'cancelled'; workers: WorkerRegistration[] }
   >();
-  const pendingCancellations = new Set<string>();
+  const pendingCancellations = new Map<string, number>();
   const MAX_PENDING_CANCELLATIONS = 1_000;
+  const pendingCancelTtlMs = options.pendingCancelTtlMs ?? 30_000;
+  const now = options.now ?? (() => Date.now());
+  const pruneExpiredCancellations = () => {
+    const current = now();
+    for (const [id, expiresAt] of pendingCancellations) {
+      if (expiresAt <= current) {
+        pendingCancellations.delete(id);
+      }
+    }
+  };
   const host = options.host ?? '127.0.0.1';
   const port = options.port ?? 0;
 
@@ -105,16 +117,22 @@ export function startCoordinatorServer(
         sendJson(res, 401, { error: 'Invalid or missing X-Crowdly-Signature' });
         return;
       }
-      if (workers.size === 0) {
-        sendJson(res, 409, { error: 'No workers registered with coordinator' });
-        return;
-      }
-
       let spec: z.infer<typeof StartExecutionSchema>;
       try {
         spec = StartExecutionSchema.parse(JSON.parse(raw));
       } catch (err) {
         sendJson(res, 400, { error: err instanceof Error ? err.message : 'Invalid payload' });
+        return;
+      }
+
+      const executionId = spec.executionId;
+      pruneExpiredCancellations();
+      if (pendingCancellations.delete(executionId)) {
+        sendJson(res, 200, { executionId, status: 'cancelled', workers: 0, regions: [] });
+        return;
+      }
+      if (workers.size === 0) {
+        sendJson(res, 409, { error: 'No workers registered with coordinator' });
         return;
       }
 
@@ -127,11 +145,6 @@ export function startCoordinatorServer(
         return;
       }
 
-      const executionId = spec.executionId;
-      if (pendingCancellations.delete(executionId)) {
-        sendJson(res, 200, { executionId, status: 'cancelled', workers: 0, regions: [] });
-        return;
-      }
       if (activeExecutions.has(executionId)) {
         sendJson(res, 409, { error: `Execution ID "${executionId}" is already active` });
         return;
@@ -241,11 +254,15 @@ export function startCoordinatorServer(
       const execId = cancelMatch[1]!;
       const execState = activeExecutions.get(execId);
       if (!execState) {
-        if (pendingCancellations.size >= MAX_PENDING_CANCELLATIONS) {
-          const first = pendingCancellations.values().next().value;
+        pruneExpiredCancellations();
+        if (
+          !pendingCancellations.has(execId) &&
+          pendingCancellations.size >= MAX_PENDING_CANCELLATIONS
+        ) {
+          const first = pendingCancellations.keys().next().value;
           if (first !== undefined) pendingCancellations.delete(first);
         }
-        pendingCancellations.add(execId);
+        pendingCancellations.set(execId, now() + pendingCancelTtlMs);
         sendJson(res, 202, { ok: true, executionId: execId, status: 'cancellation_pending' });
         return;
       }
