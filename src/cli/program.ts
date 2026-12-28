@@ -1,5 +1,6 @@
 import { Command } from 'commander';
 import { createRequire } from 'node:module';
+import { registerAnalyzeCommand } from '../commands/analyze.js';
 import { registerConfigCommand } from '../commands/config.js';
 import { registerDocsCommand } from '../commands/docs.js';
 import { registerHistoryCommand } from '../commands/history.js';
@@ -31,6 +32,7 @@ export function createProgram(): Command {
   registerOpenApiCommand(program);
   registerProfileCommand(program);
   registerDocsCommand(program);
+  registerAnalyzeCommand(program);
 
   return program;
 }
