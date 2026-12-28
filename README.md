@@ -6,7 +6,7 @@
 <br />
 
 <p>
-  <img src="https://img.shields.io/badge/version-0.2.0-3B82F6?style=flat-square&labelColor=0B0E14" alt="Version 0.2.0" />
+  <img src="https://img.shields.io/badge/version-1.0.0-3B82F6?style=flat-square&labelColor=0B0E14" alt="Version 1.0.0" />
   <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-10B981?style=flat-square&labelColor=0B0E14" alt="Node.js 20+" />
   <img src="https://img.shields.io/badge/license-MIT-CBD5E1?style=flat-square&labelColor=0B0E14" alt="MIT License" />
   <a href="https://github.com/ma-nees/Crowdly/actions/workflows/ci.yml">
