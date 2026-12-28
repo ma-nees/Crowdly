@@ -65,6 +65,46 @@ export function generateInsights(result: LoadTestResult): PerformanceInsight[] {
     });
   }
 
+  if ((metrics.errorCategories.rate_limited ?? 0) > 0) {
+    insights.push({
+      severity: 'warning',
+      title: 'Rate limiting detected (HTTP 429)',
+      observation: `${metrics.errorCategories.rate_limited} requests received HTTP 429 Too Many Requests.`,
+      hypothesis:
+        'Target API or upstream gateway rate limits were exceeded; reduce target RPS, add backoff retries, or coordinate with API owners.',
+    });
+  }
+
+  if ((metrics.errorCategories.socket_error ?? 0) > 0) {
+    insights.push({
+      severity: 'critical',
+      title: 'Socket errors detected',
+      observation: `${metrics.errorCategories.socket_error} requests failed due to reset, closed, or unreachable sockets.`,
+      hypothesis:
+        'Server keep-alive timeouts, reverse-proxy worker restarts, or OS ephemeral port/file-descriptor exhaustion may be closing connections.',
+    });
+  }
+
+  if ((metrics.errorCategories.dns_error ?? 0) > 0) {
+    insights.push({
+      severity: 'critical',
+      title: 'DNS resolution errors detected',
+      observation: `${metrics.errorCategories.dns_error} requests failed DNS lookup.`,
+      hypothesis:
+        'Local DNS resolver rate limits, transient lookup failures, or an invalid hostname may be causing resolution failures.',
+    });
+  }
+
+  if ((metrics.errorCategories.tls_error ?? 0) > 0) {
+    insights.push({
+      severity: 'critical',
+      title: 'TLS/certificate errors detected',
+      observation: `${metrics.errorCategories.tls_error} requests failed TLS handshake or certificate verification.`,
+      hypothesis:
+        'Expired, self-signed, or mismatched certificates, or TLS session exhaustion under load, may be rejecting connections.',
+    });
+  }
+
   if ((metrics.errorCategories.connection_refused ?? 0) > 0) {
     insights.push({
       severity: 'critical',

@@ -71,6 +71,16 @@ function classifyNetworkError(
     if (code === 'UND_ERR_CONNECT_TIMEOUT' || code === 'ETIMEDOUT') {
       return { category: 'timeout', message: msg };
     }
+    if (
+      code === 'ECONNRESET' ||
+      code === 'EPIPE' ||
+      code === 'ECONNABORTED' ||
+      code === 'ENETUNREACH' ||
+      code === 'EHOSTUNREACH' ||
+      code.startsWith('ERR_SOCKET_')
+    ) {
+      return { category: 'socket_error', message: msg };
+    }
     return { category: 'network_error', message: msg };
   }
 
@@ -315,13 +325,15 @@ async function executeSingleAttempt(
           });
           return;
         }
-        const errorCategory: ErrorCategory = statusCode >= 500 ? 'http_5xx' : 'http_4xx';
+        const errorCategory: ErrorCategory =
+          statusCode === 429 ? 'rate_limited' : statusCode >= 500 ? 'http_5xx' : 'http_4xx';
+        const errorMessage = statusCode === 429 ? 'HTTP 429 (rate limited)' : `HTTP ${statusCode}`;
         finish({
           success: false,
           statusCode,
           latencyMs,
           errorCategory,
-          errorMessage: `HTTP ${statusCode}`,
+          errorMessage,
           ...(captureResponse ? { responseHeaders, responseBody } : {}),
         });
       });
