@@ -42,13 +42,8 @@
 
 ## Why Crowdly?
 
-Most load-testing tools either require heavy external runtimes or dump raw numbers into stdout without helping you inspect failures. Crowdly gives Node.js and API engineers a **zero-bloat, single-CLI workflow** from specification discovery to offline shareable reports:
 Most load-testing tools either require heavy external runtimes or dump raw summary numbers into stdout without helping you inspect failures. Crowdly gives Node.js and API engineers a **single-CLI, zero-bloat workflow** from OpenAPI discovery to offline shareable reports:
 
-- **Honest traffic semantics:** Virtual users (`--users`), target RPS (`--rate`), and connection concurrency (`--concurrency`) are independent, explicitly modeled controls.
-- **OpenAPI-first testing:** Inspect local OpenAPI 3.0.x / 3.1.x JSON or YAML specs and execute load tests directly from them without hand-writing every URL.
-- **Built-in safety & redaction:** Non-localhost targets require `--authorized`, redirects are never auto-followed, remote `$ref` URIs are blocked, and secrets are redacted across terminal, history, HTML, and JSON outputs.
-- **Self-contained offline reports:** Generate a clean `file://`-ready HTML report plus structured `report.json`, `failures.json`, and `timeline.json` with zero CDN or network dependencies.
 - **Explicit traffic semantics:** Virtual users (`--users`), target RPS (`--rate`), and connection concurrency (`--concurrency`) are independent controls, scheduled across `normal`, `stress`, `spike`, and `custom` stage profiles with configurable `--ramp-up` and `--ramp-down`.
 - **OpenAPI-first testing:** Inspect local OpenAPI 3.0.x / 3.1.x JSON or YAML specifications and run load tests directly from them—either sequentially per operation or concurrently across a weighted pool (`--concurrent`).
 - **Built-in safety and redaction:** Non-localhost targets require `--authorized`, redirects are never auto-followed (`redirect: 'manual'`), remote `$ref` URIs are blocked, and secrets are redacted across terminal output, history, HTML, and JSON artifacts.
@@ -59,16 +54,14 @@ Most load-testing tools either require heavy external runtimes or dump raw summa
 ## How Crowdly Works
 
 <p align="center">
-  <img src="assets/workflow.svg" alt="Crowdly End-to-End Workflow" width="100%" />
   <img src="assets/workflow.svg" alt="Crowdly End-to-End Testing Workflow" width="100%" />
 </p>
 
 1. **Configure:** Supply a target URL, a reusable `crowdly.config.json`, or a local OpenAPI `--spec` file.
 2. **Validate:** Zod schemas enforce `SAFETY_LIMITS`; `validateTargetSafety()` verifies HTTP/HTTPS and `--authorized` for non-localhost endpoints.
-3. **Execute:** `LoadTestEngine` coordinates a bounded worker pool (`min(activeUsers, concurrency)`) paced by `RateController`.
-4. **Execute:** `LoadTestEngine` coordinates a bounded worker pool (`min(activeUsers, concurrency)`) paced by `RateController` and `WeightedEndpointSelector`.
-5. **Monitor:** `LiveDashboard` renders live RPS, latency percentiles, status buckets, and progress in the terminal.
-6. **Report:** `generateReport()` writes offline HTML and JSON artifacts transactionally, and `recordTestRun()` stores a secret-free entry in `~/.crowdly/history.json`.
+3. **Execute:** `LoadTestEngine` coordinates a bounded worker pool (`min(activeUsers, concurrency)`) paced by `RateController` and `WeightedEndpointSelector`.
+4. **Monitor:** `LiveDashboard` renders live RPS, latency percentiles, status buckets, and progress in the terminal.
+5. **Report:** `generateReport()` writes offline HTML and JSON artifacts transactionally, and `recordTestRun()` stores a secret-free entry in `~/.crowdly/history.json`.
 
 ---
 
@@ -78,7 +71,6 @@ Most load-testing tools either require heavy external runtimes or dump raw summa
   <img src="assets/architecture.svg" alt="Crowdly Modular Architecture" width="100%" />
 </p>
 
-Crowdly separates input parsing, safety validation, traffic scheduling, HTTP execution, metrics aggregation, terminal rendering, and report generation into independent ESM modules. See [docs/architecture.md](docs/architecture.md) for module details and programmatic TypeScript exports.
 Crowdly separates input parsing, safety validation, traffic scheduling, HTTP execution, metrics aggregation, terminal rendering, and report generation into independent ESM modules. See [docs/architecture.md](docs/architecture.md) for module responsibilities, data flow, and programmatic TypeScript exports.
 
 ---
