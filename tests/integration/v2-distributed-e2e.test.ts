@@ -49,6 +49,7 @@ describe('Genuine multi-worker distributed execution E2E (#100)', () => {
         slices.map(async (slice, idx) => {
           const worker = workers[idx]!;
           const payload = JSON.stringify({
+            executionId: 'exec-e2e-test',
             config: {
               url: targetUrl,
               method: 'GET',

@@ -77,6 +77,7 @@ describe('Real worker cancellation via POST /cancel (#100)', () => {
 
     try {
       const execPayload = JSON.stringify({
+        executionId: 'exec-cancel-test',
         config: {
           url: `http://127.0.0.1:${addr.port}/slow`,
           method: 'GET',
@@ -108,7 +109,7 @@ describe('Real worker cancellation via POST /cancel (#100)', () => {
 
       await new Promise((r) => setTimeout(r, 80));
 
-      const cancelPayload = '{}';
+      const cancelPayload = JSON.stringify({ executionId: 'exec-cancel-test' });
       const cancelRes = await fetch(`${worker.url}/cancel`, {
         method: 'POST',
         headers: {

@@ -28,7 +28,7 @@ export interface WorkerHandle {
 }
 
 const ExecuteRequestSchema = z.object({
-  executionId: z.string().min(1).optional(),
+  executionId: z.string().min(1),
   config: LoadTestConfigSchema,
 });
 
@@ -107,18 +107,22 @@ export function startWorkerServer(options: WorkerServerOptions): Promise<WorkerH
       let requestedExecutionId: string | undefined;
       try {
         const parsed = JSON.parse(raw || '{}') as { executionId?: unknown };
-        if (typeof parsed.executionId === 'string') {
+        if (typeof parsed.executionId === 'string' && parsed.executionId.length > 0) {
           requestedExecutionId = parsed.executionId;
         }
       } catch {
         sendJson(res, 400, { error: 'Invalid JSON payload' });
         return;
       }
-      if (
-        requestedExecutionId !== undefined &&
-        activeExecutionId !== undefined &&
-        requestedExecutionId !== activeExecutionId
-      ) {
+      if (!requestedExecutionId) {
+        sendJson(res, 400, {
+          ok: false,
+          cancelled: false,
+          error: 'executionId is required to cancel an active execution',
+        });
+        return;
+      }
+      if (activeExecutionId !== undefined && requestedExecutionId !== activeExecutionId) {
         sendJson(res, 409, {
           ok: false,
           cancelled: false,

@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import { z } from 'zod';
 import {
@@ -13,7 +12,7 @@ import {
 } from './protocol.js';
 
 const StartExecutionSchema = z.object({
-  executionId: z.string().min(1).optional(),
+  executionId: z.string().min(1),
   url: z.string().url(),
   users: z.number().int().positive(),
   rate: z.number().positive(),
@@ -126,17 +125,24 @@ export function startCoordinatorServer(
         return;
       }
 
-      const executionId = spec.executionId ?? randomUUID();
+      const executionId = spec.executionId;
+      if (activeExecutions.has(executionId)) {
+        sendJson(res, 409, { error: `Execution ID "${executionId}" is already active` });
+        return;
+      }
+      const assignedWorkers = slices
+        .filter((s) => s.assignedUsers > 0 && s.assignedMaxRequests > 0)
+        .map((s) => workerList.find((w) => w.workerId === s.workerId)!);
       const execState: { status: 'running' | 'cancelled'; workers: WorkerRegistration[] } = {
         status: 'running',
-        workers: workerList,
+        workers: assignedWorkers,
       };
       activeExecutions.set(executionId, execState);
 
       const cancelWorkers = async () => {
         const payload = JSON.stringify({ executionId });
         await Promise.allSettled(
-          workerList.map((w) =>
+          assignedWorkers.map((w) =>
             fetch(`${w.endpointUrl.replace(/\/+$/, '')}/cancel`, {
               method: 'POST',
               headers: {
