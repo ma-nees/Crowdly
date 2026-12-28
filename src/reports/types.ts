@@ -3,6 +3,8 @@ import type { TerminationReason } from '../engine/engine.js';
 import type { ErrorCategory } from '../metrics/collector.js';
 import type { LatencyStats } from '../metrics/statistics.js';
 
+import type { ThresholdEvaluation } from './thresholds.js';
+
 export const REPORT_SCHEMA_VERSION = '1.0' as const;
 
 export interface FailureRecord {
@@ -106,6 +108,7 @@ export interface ReportData {
   errors: Partial<Record<ErrorCategory, number>>;
   insights: PerformanceInsight[];
   breakingPoint?: BreakingPointAnalysis;
+  thresholdEvaluation?: ThresholdEvaluation;
   termination: {
     reason: TerminationReason;
   };
@@ -121,6 +124,7 @@ export interface ReportGeneratorOptions {
   timeline?: TimelineEvent[];
   timeBuckets?: TimelineBucket[];
   sampleIntervalMs?: number;
+  thresholdEvaluation?: ThresholdEvaluation;
   sensitiveQueryParams?: Iterable<string>;
 }
 

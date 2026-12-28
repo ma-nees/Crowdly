@@ -1,5 +1,7 @@
 # Crowdly Documentation
 
+![Crowdly Documentation Hub](../assets/docs-hub.svg)
+
 Welcome to the official documentation for **Crowdly** — a developer-focused HTTP load testing and OpenAPI performance-analysis CLI for Node.js `>= 20.0.0`.
 
 ---
@@ -24,7 +26,7 @@ Welcome to the official documentation for **Crowdly** — a developer-focused HT
 
 - [README](../README.md) — Project overview, quick start, and visual previews
 - [CHANGELOG](../CHANGELOG.md) — Version history and unreleased changes
-- [V1.0 Roadmap](../V1.0-ROADMAP.md) — Repository capability audit and v1.0.0 implementation phases
+- [Roadmap & Audits](../ROADMAP.md) — v1.0.0 capability audit, implementation phases, and v0.2.0 baseline audit
 - [Contributing](../CONTRIBUTING.md) — Development setup, coding standards, and quality gates
 - [Security Policy](../SECURITY.md) — Supported versions and private vulnerability reporting
 - [Support](../SUPPORT.md) — Self-service diagnostics and issue reporting guidelines

@@ -1,5 +1,7 @@
 # Troubleshooting
 
+![Crowdly Safety and Redaction Pipeline](../assets/safety-pipeline.svg)
+
 This guide covers common errors, exit behavior, OpenAPI diagnostics, and platform-specific tips when running Crowdly.
 
 ---

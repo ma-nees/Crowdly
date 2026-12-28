@@ -69,6 +69,7 @@ export async function generateReport(
       endedAt: options?.endedAt,
       generatedAt: now,
       sensitiveQueryParams,
+      thresholdEvaluation: options?.thresholdEvaluation,
     });
     const failures = (options?.failures ?? result.failures).map((f) => ({
       ...f,

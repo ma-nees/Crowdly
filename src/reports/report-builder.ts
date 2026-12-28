@@ -111,7 +111,7 @@ export function buildReportData(
   result: LoadTestResult,
   options?: Pick<
     ReportGeneratorOptions,
-    'startedAt' | 'endedAt' | 'generatedAt' | 'sensitiveQueryParams'
+    'startedAt' | 'endedAt' | 'generatedAt' | 'sensitiveQueryParams' | 'thresholdEvaluation'
   >,
 ): ReportData {
   const endedAt = options?.endedAt ?? new Date();
@@ -158,6 +158,7 @@ export function buildReportData(
     errors: { ...result.metrics.errorCategories },
     insights: generateInsights(result),
     breakingPoint: analyzeBreakingPoint(result.timeBuckets ?? [], result),
+    ...(options?.thresholdEvaluation ? { thresholdEvaluation: options.thresholdEvaluation } : {}),
     termination: {
       reason: result.terminationReason,
     },

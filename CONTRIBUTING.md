@@ -1,5 +1,7 @@
 # Contributing to Crowdly
 
+![Crowdly End-to-End Workflow](assets/workflow.svg)
+
 Thank you for your interest in contributing to Crowdly. This guide covers the local development workflow, engineering standards, quality gates, and pull request expectations.
 
 ---

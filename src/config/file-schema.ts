@@ -1,6 +1,14 @@
 import { z } from 'zod';
 import { DEFAULT_CONFIG, SAFETY_LIMITS } from './defaults.js';
-import { HttpMethodSchema, TestModeSchema, parseDurationMs } from './schema.js';
+import {
+  HttpMethodSchema,
+  RetryPolicySchema,
+  TargetEnvironmentSchema,
+  TestModeSchema,
+  ThresholdConfigSchema,
+  WorkflowStepSchema,
+  parseDurationMs,
+} from './schema.js';
 
 export const CONFIG_FILE_VERSION = 1 as const;
 
@@ -34,6 +42,12 @@ const TimeoutDurationSchema = z
     },
   );
 
+const DelayDurationSchema = z
+  .string()
+  .refine((val) => validateDurationRange(val, 0, SAFETY_LIMITS.maxDelayMs), {
+    message: `Delay must be between 0ms and ${SAFETY_LIMITS.maxDelayMs}ms`,
+  });
+
 const ConfigStageSchema = z
   .object({
     duration: LoadDurationSchema,
@@ -64,10 +78,17 @@ export const CrowdlyConfigFileSchema = z
         method: HttpMethodSchema.default(DEFAULT_CONFIG.method),
         headers: z.record(z.string(), z.string()).default({}),
         body: z.unknown().nullable().optional(),
+        payloadFile: z.string().min(1).optional(),
         authorized: z.boolean().default(false),
+        allowPrivate: z.boolean().default(false),
+        environment: TargetEnvironmentSchema.default('development'),
+        confirmProduction: z.boolean().default(false),
       })
       .strict(),
     endpoints: z.array(ConfigEndpointSchema).min(1).optional(),
+    workflow: z.array(WorkflowStepSchema).min(1).optional(),
+    retry: RetryPolicySchema.optional(),
+    thresholds: ThresholdConfigSchema.optional(),
     load: z
       .object({
         mode: TestModeSchema.default(DEFAULT_CONFIG.mode),
@@ -82,6 +103,8 @@ export const CrowdlyConfigFileSchema = z
         duration: LoadDurationSchema.default('30s'),
         rampUp: RampUpDurationSchema.default('0s'),
         rampDown: RampUpDurationSchema.default('0s'),
+        delay: DelayDurationSchema.default('0s'),
+        delayMax: DelayDurationSchema.optional(),
         stages: z.array(ConfigStageSchema).optional(),
       })
       .strict()
@@ -93,6 +116,7 @@ export const CrowdlyConfigFileSchema = z
         duration: '30s',
         rampUp: '0s',
         rampDown: '0s',
+        delay: '0s',
       }),
     limits: z
       .object({
@@ -144,6 +168,15 @@ export const CrowdlyConfigFileSchema = z
       message: `Total load.stages duration cannot exceed ${SAFETY_LIMITS.maxDurationMs}ms`,
       path: ['load', 'stages'],
     },
+  )
+  .refine(
+    (data) =>
+      data.load.delayMax === undefined ||
+      parseDurationMs(data.load.delayMax) >= parseDurationMs(data.load.delay),
+    {
+      message: 'load.delayMax must be >= load.delay',
+      path: ['load', 'delayMax'],
+    },
   );
 
 export type CrowdlyConfigFile = z.infer<typeof CrowdlyConfigFileSchema>;
@@ -157,6 +190,9 @@ export const DEFAULT_CONFIG_FILE: CrowdlyConfigFile = {
     headers: {},
     body: null,
     authorized: false,
+    allowPrivate: false,
+    environment: 'development',
+    confirmProduction: false,
   },
   load: {
     mode: 'normal',
@@ -166,6 +202,7 @@ export const DEFAULT_CONFIG_FILE: CrowdlyConfigFile = {
     duration: '30s',
     rampUp: '5s',
     rampDown: '0s',
+    delay: '0s',
   },
   limits: {
     maxRequests: 1000,

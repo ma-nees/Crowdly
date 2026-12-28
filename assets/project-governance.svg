@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 200" width="1100" height="200" role="img" aria-label="Crowdly Project Governance and Lifecycle">
+  <defs>
+    <linearGradient id="pgBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B0E14"/>
+      <stop offset="100%" stop-color="#111622"/>
+    </linearGradient>
+    <pattern id="pgGrid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#1C2433" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="1100" height="200" rx="14" fill="url(#pgBg)" stroke="#232B3B" stroke-width="1.5"/>
+  <rect width="1100" height="200" rx="14" fill="url(#pgGrid)" opacity="0.55"/>
+
+  <!-- Left Title Block -->
+  <g transform="translate(44, 48)">
+    <rect x="0" y="0" width="164" height="24" rx="6" fill="#161F30" stroke="#293548"/>
+    <circle cx="14" cy="12" r="3.5" fill="#10B981"/>
+    <text x="26" y="16" font-family="ui-monospace, monospace" font-size="11" fill="#CBD5E1" font-weight="600">CROWDLY PROJECT</text>
+    <text x="0" y="62" font-family="Inter, Segoe UI, sans-serif" font-size="28" font-weight="800" fill="#F8FAFC">Open-Source Engineering &amp; Governance</text>
+    <text x="0" y="92" font-family="ui-monospace, monospace" font-size="12" fill="#94A3B8">Changelog · Roadmap · Contributing · Security · Support · Code of Conduct</text>
+  </g>
+
+  <!-- Right 3D Isometric Cluster -->
+  <g transform="translate(840, 22)">
+    <polygon points="105,14 195,66 105,118 15,66" fill="#0F172A" stroke="#253248" stroke-width="1.2"/>
+    <polygon points="56,56 84,72 56,88 28,72" fill="#3B82F6"/>
+    <polygon points="28,72 56,88 56,126 28,110" fill="#162030" stroke="#334155" stroke-width="1"/>
+    <polygon points="84,72 56,88 56,126 84,110" fill="#1E293B" stroke="#334155" stroke-width="1"/>
+    <polygon points="105,28 138,47 105,66 72,47" fill="#10B981"/>
+    <polygon points="72,47 105,66 105,136 72,117" fill="#162232" stroke="#10B981" stroke-opacity="0.55" stroke-width="1"/>
+    <polygon points="138,47 105,66 105,136 138,117" fill="#1D2D3E" stroke="#10B981" stroke-opacity="0.55" stroke-width="1"/>
+    <polygon points="154,60 182,76 154,92 126,76" fill="#60A5FA"/>
+    <polygon points="126,76 154,92 154,126 126,110" fill="#172030" stroke="#334155" stroke-width="1"/>
+    <polygon points="182,76 154,92 154,126 182,110" fill="#212F44" stroke="#334155" stroke-width="1"/>
+    <polyline points="56,56 105,28 154,60" fill="none" stroke="#93C5FD" stroke-width="1.3" stroke-dasharray="4 4" opacity="0.8"/>
+  </g>
+</svg>

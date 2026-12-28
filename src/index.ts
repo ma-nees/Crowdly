@@ -12,13 +12,33 @@ export {
   TestModeSchema,
   TrafficStageSchema,
   WeightedEndpointSchema,
+  RetryPolicySchema,
+  WorkflowExtractRuleSchema,
+  WorkflowStepSchema,
+  ThresholdConfigSchema,
   parseDurationMs,
   type LoadTestConfig,
   type LoadTestInput,
   type HttpMethod,
   type TestMode,
   type WeightedEndpoint,
+  type RetryPolicy,
+  type WorkflowExtractRule,
+  type WorkflowStep,
+  type ThresholdConfig,
 } from './config/schema.js';
+export { THRESHOLD_FAILED_EXIT_CODE } from './config/defaults.js';
+export { loadPayloadFile, type LoadedPayload } from './config/payload-loader.js';
+export {
+  evaluateThresholds,
+  type ThresholdCheckResult,
+  type ThresholdEvaluation,
+} from './reports/thresholds.js';
+export {
+  executeWorkflowIteration,
+  type WorkflowExecutionResult,
+  type WorkflowStepOutcome,
+} from './engine/workflow-runner.js';
 export {
   RateController,
   type RateControllerOptions,
@@ -39,7 +59,37 @@ export {
   type LatencyStats,
 } from './metrics/statistics.js';
 export { analyzeBreakingPoint, BREAKING_POINT_THRESHOLDS } from './reports/breaking-point.js';
-export { isLocalhostTarget, validateTargetSafety, redactHeaders } from './safety/validation.js';
+export {
+  isLocalhostTarget,
+  isPrivateOrMetadataIp,
+  validateTargetSafety,
+  resolveAndValidateTargetSafety,
+  revalidateRedirectLocation,
+  redactHeaders,
+  type TargetEnvironment,
+  type TargetSafetyOptions,
+  type DnsLookupFn,
+} from './safety/validation.js';
+export { exportConfigFile, type ExportConfigOptions } from './config/exporter.js';
+export {
+  saveProfile,
+  loadProfile,
+  listProfiles,
+  deleteProfile,
+  validateProfileName,
+} from './config/profiles.js';
+export {
+  copyToClipboard,
+  buildCommandFromConfig,
+  type ClipboardResult,
+} from './history/clipboard.js';
+export { createZipArchive, exportReportBundle, type ZipEntryInput } from './reports/bundle.js';
+export {
+  isInteractiveTty,
+  runInteractiveWizard,
+  type WizardAskFn,
+  type WizardOptions,
+} from './cli/wizard.js';
 export { generateReport } from './reports/report-generator.js';
 export {
   combineOpenApiResults,

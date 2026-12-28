@@ -1,5 +1,7 @@
 # CLI Reference
 
+![Crowdly CLI Command Deck](../assets/cli-command-deck.svg)
+
 Crowdly exposes six top-level commands under `crowdly` (or `node dist/cli/index.js` when running from a local build):
 
 ```text

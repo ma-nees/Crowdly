@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import type { Command } from 'commander';
+import { copyToClipboard } from '../history/clipboard.js';
 import {
   buildReplayArgs,
   formatReplayCommand,
@@ -16,6 +17,7 @@ interface ReplayOptions {
   authorized?: boolean;
   report?: string;
   shell?: string;
+  copy?: boolean;
 }
 
 export function registerReplayCommand(program: Command): void {
@@ -36,6 +38,7 @@ export function registerReplayCommand(program: Command): void {
       'Target shell for command formatting (posix, powershell, cmd)',
       'posix',
     )
+    .option('--copy', 'Copy reconstructed command to the system clipboard', false)
     .action(async (id: string | undefined, options: ReplayOptions) => {
       try {
         const rawShell = (options.shell ?? 'posix').toLowerCase();
@@ -69,6 +72,15 @@ export function registerReplayCommand(program: Command): void {
 
         const cmdString = formatReplayCommand(safeEntry, options.report, shell);
         console.log(`Reconstructed command (${shell}):\n  ${cmdString}`);
+
+        if (options.copy) {
+          const clip = copyToClipboard(cmdString);
+          console.log(
+            clip.copied
+              ? `Copied command to clipboard (${clip.tool}).`
+              : `Clipboard unavailable: ${clip.reason}`,
+          );
+        }
 
         if (entry.hadSensitiveHeaders) {
           console.log(

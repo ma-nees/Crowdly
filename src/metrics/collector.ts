@@ -22,6 +22,10 @@ export interface RequestMeasurement {
   latencyMs: number;
   errorCategory?: ErrorCategory;
   errorMessage?: string;
+  attempts?: number;
+  retried?: boolean;
+  responseHeaders?: Record<string, string>;
+  responseBody?: string;
 }
 
 export interface MetricsSummary {
@@ -33,6 +37,8 @@ export interface MetricsSummary {
   latency: LatencyStats;
   statusDistribution: Record<number, number>;
   errorCategories: Partial<Record<ErrorCategory, number>>;
+  retriedRequests?: number;
+  totalRetryAttempts?: number;
 }
 
 export interface MetricsCollectorOptions {
@@ -46,6 +52,8 @@ export class MetricsCollector {
   private totalRequests = 0;
   private successfulRequests = 0;
   private failedRequests = 0;
+  private retriedRequests = 0;
+  private totalRetryAttempts = 0;
   private readonly sampler: BoundedLatencySampler;
   private statusDistribution: Record<number, number> = {};
   private errorCategories: Partial<Record<ErrorCategory, number>> = {};
@@ -59,6 +67,12 @@ export class MetricsCollector {
   record(measurement: RequestMeasurement): void {
     this.totalRequests += 1;
     this.sampler.record(measurement.latencyMs);
+    if (measurement.retried) {
+      this.retriedRequests += 1;
+    }
+    if (measurement.attempts && measurement.attempts > 1) {
+      this.totalRetryAttempts += measurement.attempts - 1;
+    }
 
     if (measurement.statusCode !== undefined) {
       this.statusDistribution[measurement.statusCode] =
@@ -86,6 +100,8 @@ export class MetricsCollector {
     this.totalRequests = 0;
     this.successfulRequests = 0;
     this.failedRequests = 0;
+    this.retriedRequests = 0;
+    this.totalRetryAttempts = 0;
     this.sampler.reset();
     this.statusDistribution = {};
     this.errorCategories = {};
@@ -104,6 +120,12 @@ export class MetricsCollector {
       latency: this.sampler.summarize(),
       statusDistribution: { ...this.statusDistribution },
       errorCategories: { ...this.errorCategories },
+      ...(this.retriedRequests > 0
+        ? {
+            retriedRequests: this.retriedRequests,
+            totalRetryAttempts: this.totalRetryAttempts,
+          }
+        : {}),
     };
   }
 }

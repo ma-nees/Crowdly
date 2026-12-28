@@ -7,6 +7,9 @@ export type HttpMethod = z.infer<typeof HttpMethodSchema>;
 export const TestModeSchema = z.enum(['normal', 'stress', 'spike', 'custom']);
 export type TestMode = z.infer<typeof TestModeSchema>;
 
+export const TargetEnvironmentSchema = z.enum(['development', 'staging', 'production']);
+export type TargetEnvironment = z.infer<typeof TargetEnvironmentSchema>;
+
 export const TrafficStageSchema = z.object({
   durationMs: z
     .number()
@@ -38,6 +41,69 @@ export const WeightedEndpointSchema = z.object({
 });
 
 export type WeightedEndpoint = z.infer<typeof WeightedEndpointSchema>;
+
+export const RetryPolicySchema = z
+  .object({
+    maxRetries: z
+      .number()
+      .int()
+      .min(0)
+      .max(SAFETY_LIMITS.maxRetries, `maxRetries cannot exceed ${SAFETY_LIMITS.maxRetries}`)
+      .default(0),
+    backoffMs: z.number().int().min(10).max(30_000).default(100),
+    maxBackoffMs: z.number().int().min(10).max(60_000).default(5_000),
+    jitter: z.boolean().default(true),
+    retryOnStatuses: z.array(z.number().int().min(100).max(599)).default([429, 502, 503, 504]),
+    retryOnNetworkError: z.boolean().default(true),
+    allowUnsafeMethods: z.boolean().default(false),
+  })
+  .refine((r) => r.maxBackoffMs >= r.backoffMs, {
+    message: 'retry.maxBackoffMs must be >= retry.backoffMs',
+    path: ['maxBackoffMs'],
+  });
+
+export type RetryPolicy = z.infer<typeof RetryPolicySchema>;
+
+export const WorkflowExtractRuleSchema = z.object({
+  from: z.enum(['json', 'header', 'cookie']),
+  path: z.string().min(1, 'Extraction path must not be empty'),
+  as: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'Variable name must be alphanumeric/underscore'),
+  required: z.boolean().default(true),
+});
+
+export type WorkflowExtractRule = z.infer<typeof WorkflowExtractRuleSchema>;
+
+export const WorkflowStepSchema = z
+  .object({
+    name: z.string().min(1).optional(),
+    url: z.string().min(1, 'Workflow step URL is required'),
+    method: HttpMethodSchema.default(DEFAULT_CONFIG.method),
+    headers: z.record(z.string(), z.string()).default({}),
+    query: z.record(z.string(), z.string()).optional(),
+    body: z.unknown().optional(),
+    extract: z.array(WorkflowExtractRuleSchema).optional(),
+    thinkTimeMs: z.number().int().min(0).max(SAFETY_LIMITS.maxDelayMs).optional(),
+    thinkTimeMaxMs: z.number().int().min(0).max(SAFETY_LIMITS.maxDelayMs).optional(),
+  })
+  .refine((s) => s.thinkTimeMaxMs === undefined || s.thinkTimeMaxMs >= (s.thinkTimeMs ?? 0), {
+    message: 'thinkTimeMaxMs must be >= thinkTimeMs',
+    path: ['thinkTimeMaxMs'],
+  });
+
+export type WorkflowStep = z.infer<typeof WorkflowStepSchema>;
+
+export const ThresholdConfigSchema = z
+  .object({
+    maxErrorRatePercent: z.number().min(0).max(100).optional(),
+    minAchievedRps: z.number().positive().optional(),
+    maxAvgLatencyMs: z.number().positive().optional(),
+    maxP95LatencyMs: z.number().positive().optional(),
+    maxP99LatencyMs: z.number().positive().optional(),
+    minSuccessfulRequests: z.number().int().min(0).optional(),
+  })
+  .strict();
+
+export type ThresholdConfig = z.infer<typeof ThresholdConfigSchema>;
 
 /**
  * Parses a duration string (e.g., "500ms", "30s", "5m", "1h") or number (ms) into milliseconds.
@@ -119,6 +185,11 @@ export const LoadTestConfigSchema = z
     mode: TestModeSchema.default(DEFAULT_CONFIG.mode),
     stages: z.array(TrafficStageSchema).optional(),
     endpoints: z.array(WeightedEndpointSchema).min(1).optional(),
+    workflow: z.array(WorkflowStepSchema).min(1).optional(),
+    requestDelayMs: z.number().int().min(0).max(SAFETY_LIMITS.maxDelayMs).default(0),
+    requestDelayMaxMs: z.number().int().min(0).max(SAFETY_LIMITS.maxDelayMs).optional(),
+    retry: RetryPolicySchema.optional(),
+    thresholds: ThresholdConfigSchema.optional(),
     maxRequests: z
       .number()
       .int()
@@ -132,6 +203,9 @@ export const LoadTestConfigSchema = z
       .max(SAFETY_LIMITS.maxTimeoutMs, `Timeout cannot exceed ${SAFETY_LIMITS.maxTimeoutMs}ms`)
       .default(DEFAULT_CONFIG.timeoutMs),
     authorized: z.boolean().default(DEFAULT_CONFIG.authorized),
+    allowPrivate: z.boolean().default(false),
+    environment: TargetEnvironmentSchema.default('development'),
+    confirmProduction: z.boolean().default(false),
   })
   .refine((data) => data.rampUpMs + data.rampDownMs <= data.durationMs, {
     message: 'Ramp-up + ramp-down duration cannot exceed total test duration',
@@ -153,6 +227,13 @@ export const LoadTestConfigSchema = z
     {
       message: `Total stages duration cannot exceed ${SAFETY_LIMITS.maxDurationMs}ms`,
       path: ['stages'],
+    },
+  )
+  .refine(
+    (data) => data.requestDelayMaxMs === undefined || data.requestDelayMaxMs >= data.requestDelayMs,
+    {
+      message: 'requestDelayMaxMs must be >= requestDelayMs',
+      path: ['requestDelayMaxMs'],
     },
   );
 

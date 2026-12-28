@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 220" width="1100" height="220" role="img" aria-label="Crowdly Transactional Report Artifacts">
+  <rect width="1100" height="220" rx="14" fill="#0B0E14" stroke="#232B3B" stroke-width="1.5"/>
+  <text x="32" y="36" font-family="Inter, Segoe UI, sans-serif" font-size="14" font-weight="700" fill="#E2E8F0">TRANSACTIONAL OFFLINE REPORT ARTIFACTS</text>
+  <text x="32" y="56" font-family="ui-monospace, monospace" font-size="11.5" fill="#64748B">Staged in a sibling temp directory via Promise.allSettled() with backup-and-restore on overwrite</text>
+
+  <g transform="translate(32, 80)">
+    <rect width="244" height="110" rx="10" fill="#172030" stroke="#3B82F6"/>
+    <text x="16" y="28" font-family="ui-monospace, monospace" font-size="12.5" font-weight="700" fill="#60A5FA">index.html</text>
+    <text x="16" y="52" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">Self-contained file:// UI</text>
+    <text x="16" y="70" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">Dark/light theme, XSS-safe</text>
+    <text x="16" y="88" font-family="ui-monospace, monospace" font-size="10.5" fill="#64748B">500-row failure filter table</text>
+  </g>
+  <g transform="translate(296, 80)">
+    <rect width="244" height="110" rx="10" fill="#141B26" stroke="#10B981" stroke-opacity="0.7"/>
+    <text x="16" y="28" font-family="ui-monospace, monospace" font-size="12.5" font-weight="700" fill="#34D399">report.json</text>
+    <text x="16" y="52" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">Schema v1.0 summary</text>
+    <text x="16" y="70" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">P50/P90/P95/P99 &amp; insights</text>
+    <text x="16" y="88" font-family="ui-monospace, monospace" font-size="10.5" fill="#64748B">OpenAPI operation breakdown</text>
+  </g>
+  <g transform="translate(560, 80)">
+    <rect width="244" height="110" rx="10" fill="#141B26" stroke="#F59E0B" stroke-opacity="0.6"/>
+    <text x="16" y="28" font-family="ui-monospace, monospace" font-size="12.5" font-weight="700" fill="#FBBF24">failures.json</text>
+    <text x="16" y="52" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">Structured error records</text>
+    <text x="16" y="70" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">Redacted URLs &amp; messages</text>
+    <text x="16" y="88" font-family="ui-monospace, monospace" font-size="10.5" fill="#64748B">1,000-record capture cap</text>
+  </g>
+  <g transform="translate(824, 80)">
+    <rect width="244" height="110" rx="10" fill="#141B26" stroke="#2B374B"/>
+    <text x="16" y="28" font-family="ui-monospace, monospace" font-size="12.5" font-weight="700" fill="#CBD5E1">timeline.json</text>
+    <text x="16" y="52" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">Lifecycle &amp; stage events</text>
+    <text x="16" y="70" font-family="ui-monospace, monospace" font-size="11" fill="#94A3B8">Start, Stage N, Finish</text>
+    <text x="16" y="88" font-family="ui-monospace, monospace" font-size="10.5" fill="#64748B">500-event capture cap</text>
+  </g>
+</svg>

@@ -140,6 +140,27 @@ export function renderHtmlReport(
         : ''
     }
 
+    ${
+      report.thresholdEvaluation
+        ? `<h2>CI / SLO Threshold Evaluation (${report.thresholdEvaluation.passed ? 'PASS' : 'FAIL'})</h2>
+    <table>
+      <thead><tr><th>Metric</th><th>Condition</th><th>Actual</th><th>Status</th></tr></thead>
+      <tbody>
+        ${report.thresholdEvaluation.checks
+          .map(
+            (c) => `<tr>
+          <td>${escapeHtml(c.metric)}</td>
+          <td>${escapeHtml(`${c.operator} ${c.threshold}`)}</td>
+          <td>${escapeHtml(c.actual.toFixed(2))}</td>
+          <td class="${c.passed ? 'ok' : 'err'}">${c.passed ? 'PASS' : 'FAIL'}</td>
+        </tr>`,
+          )
+          .join('')}
+      </tbody>
+    </table>`
+        : ''
+    }
+
     <h2>Performance Insights</h2>
     ${report.insights
       .map(

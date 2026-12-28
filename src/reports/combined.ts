@@ -155,9 +155,13 @@ export function combineOpenApiResults(
           rampUpMs: 0,
           rampDownMs: 0,
           mode: 'normal',
+          requestDelayMs: 0,
           maxRequests: 1,
           timeoutMs: 1_000,
           authorized: false,
+          allowPrivate: false,
+          environment: 'development',
+          confirmProduction: false,
         },
     terminationReason: combinedTermination,
     metrics: {

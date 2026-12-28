@@ -1,5 +1,7 @@
 # Getting Started
 
+![Crowdly End-to-End Testing Workflow](../assets/workflow.svg)
+
 This guide walks you through installing Crowdly, running your first HTTP load test against a local server, interpreting the terminal summary, and opening an offline HTML report.
 
 ---

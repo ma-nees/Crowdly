@@ -1,5 +1,7 @@
 # OpenAPI Support
 
+![Crowdly OpenAPI Pipeline](../assets/openapi-pipeline.svg)
+
 Crowdly supports local **OpenAPI 3.0.x** and **3.1.x** specifications in **JSON** and **YAML**, allowing you to validate API contracts and run load tests directly from your spec without manually transcribing URLs.
 
 ---

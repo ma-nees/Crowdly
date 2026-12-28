@@ -56,6 +56,9 @@ export async function loadConfigFile(configPath: string): Promise<LoadedConfig> 
   if (config.report.output) {
     config.report.output = path.resolve(configDir, config.report.output);
   }
+  if (config.target.payloadFile) {
+    config.target.payloadFile = path.resolve(configDir, config.target.payloadFile);
+  }
 
   return { filePath: resolvedPath, config };
 }

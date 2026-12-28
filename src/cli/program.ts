@@ -4,6 +4,7 @@ import { registerConfigCommand } from '../commands/config.js';
 import { registerHistoryCommand } from '../commands/history.js';
 import { registerInitCommand } from '../commands/init.js';
 import { registerOpenApiCommand } from '../commands/openapi.js';
+import { registerProfileCommand } from '../commands/profile.js';
 import { registerReplayCommand } from '../commands/replay.js';
 import { registerTestCommand } from '../commands/test.js';
 
@@ -27,6 +28,7 @@ export function createProgram(): Command {
   registerHistoryCommand(program);
   registerReplayCommand(program);
   registerOpenApiCommand(program);
+  registerProfileCommand(program);
 
   return program;
 }

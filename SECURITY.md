@@ -1,5 +1,7 @@
 # Security Policy
 
+![Crowdly Safety and Redaction Pipeline](assets/safety-pipeline.svg)
+
 ## Supported Versions
 
 | Version | Status      | Notes                                    |

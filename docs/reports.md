@@ -1,5 +1,7 @@
 # HTML & JSON Reports
 
+![Crowdly Transactional Report Artifacts](../assets/reports-artifacts.svg)
+
 Passing `--report [dir]` to `crowdly test` generates four synchronized artifacts inside the target directory (or an auto-named `./crowdly-reports/report-<timestamp>-<id>/` directory when `dir` is omitted):
 
 ```text

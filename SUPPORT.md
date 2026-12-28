@@ -1,5 +1,7 @@
 # Support
 
+![Crowdly Project Governance](assets/project-governance.svg)
+
 Need help configuring Crowdly, interpreting load-test results, or diagnosing an error?
 
 ---

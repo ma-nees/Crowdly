@@ -23,4 +23,9 @@ export const SAFETY_LIMITS = {
   maxRequests: 1_000_000,
   minTimeoutMs: 100,
   maxTimeoutMs: 120_000, // 2 minutes
+  maxDelayMs: 60_000, // 1 minute
+  maxRetries: 5,
+  maxPayloadBytes: 5 * 1024 * 1024, // 5 MB
 } as const;
+
+export const THRESHOLD_FAILED_EXIT_CODE = 2;

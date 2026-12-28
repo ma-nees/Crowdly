@@ -2,10 +2,15 @@ import { LoadTestConfigSchema, type LoadTestConfig, type LoadTestInput } from '.
 import { MetricsCollector, type MetricsSummary } from '../metrics/collector.js';
 import { redactUrl, sanitizeErrorMessage } from '../reports/serializers.js';
 import type { FailureRecord, TimelineBucket, TimelineEvent } from '../reports/types.js';
-import { validateTargetSafety } from '../safety/validation.js';
+import {
+  resolveAndValidateTargetSafety,
+  validateTargetSafety,
+  type TargetSafetyOptions,
+} from '../safety/validation.js';
 import { RateController } from '../traffic/rate-controller.js';
 import { WeightedEndpointSelector } from '../traffic/weighted-selector.js';
-import { executeHttpRequest } from './request-executor.js';
+import { executeHttpRequest, sleepWithAbort } from './request-executor.js';
+import { executeWorkflowIteration } from './workflow-runner.js';
 
 const MAX_FAILURE_RECORDS = 1_000;
 const MAX_TIMELINE_EVENTS = 500;
@@ -59,12 +64,29 @@ export class LoadTestEngine {
   private readonly abortController = new AbortController();
   private terminationReason: TerminationReason | null = null;
 
+  private safetyOptions(): TargetSafetyOptions {
+    return {
+      authorized: this.config.authorized,
+      allowPrivate: this.config.allowPrivate,
+      environment: this.config.environment,
+      confirmProduction: this.config.confirmProduction,
+    };
+  }
+
   constructor(input: LoadTestInput) {
     this.config = LoadTestConfigSchema.parse(input);
-    validateTargetSafety(this.config.url, this.config.authorized);
+    const safety = this.safetyOptions();
+    validateTargetSafety(this.config.url, safety);
     if (this.config.endpoints) {
       for (const ep of this.config.endpoints) {
-        validateTargetSafety(ep.url, this.config.authorized);
+        validateTargetSafety(ep.url, safety);
+      }
+    }
+    if (this.config.workflow) {
+      for (const step of this.config.workflow) {
+        if (!step.url.includes('{{')) {
+          validateTargetSafety(step.url, safety);
+        }
       }
     }
   }
@@ -83,6 +105,21 @@ export class LoadTestEngine {
    * Runs the load test until duration expires, maxRequests is reached, or stop() is called.
    */
   async run(options?: RunOptions): Promise<LoadTestResult> {
+    const safety = this.safetyOptions();
+    await resolveAndValidateTargetSafety(this.config.url, safety);
+    if (this.config.endpoints) {
+      for (const ep of this.config.endpoints) {
+        await resolveAndValidateTargetSafety(ep.url, safety);
+      }
+    }
+    if (this.config.workflow) {
+      for (const step of this.config.workflow) {
+        if (!step.url.includes('{{')) {
+          await resolveAndValidateTargetSafety(step.url, safety);
+        }
+      }
+    }
+
     const collector = new MetricsCollector();
     const startTimeMs = performance.now();
     const rateController = new RateController(this.config.rate, this.config.rampUpMs, startTimeMs, {
@@ -286,38 +323,85 @@ export class LoadTestEngine {
         scheduledCount += 1;
         inFlightCount += 1;
 
-        const task = executeHttpRequest(requestConfig, this.abortController.signal)
-          .then((measurement) => {
-            collector.record(measurement);
-            bucketCollector.record(measurement);
-            if (!measurement.success) {
-              const sanitizedMsg = sanitizeErrorMessage(
-                measurement.errorMessage ?? 'Request failed',
-                requestSensitiveParams,
-              );
-              recentErrors.push(
-                `${requestConfig.method} ${measurement.statusCode ?? measurement.errorCategory ?? 'err'}: ${sanitizedMsg}`,
-              );
-              if (recentErrors.length > MAX_RECENT_ERRORS) {
-                recentErrors.shift();
-              }
-              if (failures.length < MAX_FAILURE_RECORDS) {
-                failures.push({
-                  timestamp: new Date().toISOString(),
-                  endpoint: requestSafeEndpoint,
-                  method: requestConfig.method,
-                  statusCode: measurement.statusCode,
-                  errorCategory: measurement.errorCategory ?? 'unknown',
-                  errorMessage: sanitizedMsg,
-                  latencyMs: measurement.latencyMs,
-                });
-              }
+        const computeRequestDelay = (): number => {
+          const minDelay = this.config.requestDelayMs;
+          const maxDelay = this.config.requestDelayMaxMs;
+          if (maxDelay === undefined || maxDelay <= minDelay) {
+            return minDelay;
+          }
+          return Math.floor(minDelay + Math.random() * (maxDelay - minDelay + 1));
+        };
+
+        const recordOutcome = (
+          measurement: import('../metrics/collector.js').RequestMeasurement,
+          epLabel: string,
+          epMethod: import('../config/schema.js').HttpMethod,
+          epSensitiveParams?: string[],
+        ) => {
+          collector.record(measurement);
+          bucketCollector.record(measurement);
+          if (!measurement.success) {
+            const sanitizedMsg = sanitizeErrorMessage(
+              measurement.errorMessage ?? 'Request failed',
+              epSensitiveParams,
+            );
+            recentErrors.push(
+              `${epMethod} ${measurement.statusCode ?? measurement.errorCategory ?? 'err'}: ${sanitizedMsg}`,
+            );
+            if (recentErrors.length > MAX_RECENT_ERRORS) {
+              recentErrors.shift();
             }
-          })
-          .finally(() => {
-            inFlightCount -= 1;
-            inFlightPromises.delete(task);
-          });
+            if (failures.length < MAX_FAILURE_RECORDS) {
+              failures.push({
+                timestamp: new Date().toISOString(),
+                endpoint: epLabel,
+                method: epMethod,
+                statusCode: measurement.statusCode,
+                errorCategory: measurement.errorCategory ?? 'unknown',
+                errorMessage: sanitizedMsg,
+                latencyMs: measurement.latencyMs,
+              });
+            }
+          }
+        };
+
+        const runWorkerTask = async () => {
+          const delayMs = computeRequestDelay();
+          if (delayMs > 0) {
+            const ok = await sleepWithAbort(delayMs, this.abortController.signal);
+            if (!ok) return;
+          }
+
+          if (this.config.workflow && this.config.workflow.length > 0) {
+            const wfResult = await executeWorkflowIteration(
+              this.config.workflow,
+              this.config,
+              this.abortController.signal,
+            );
+            for (const outcome of wfResult.outcomes) {
+              recordOutcome(
+                outcome.measurement,
+                redactUrl(outcome.url, sensitiveParams),
+                outcome.method as import('../config/schema.js').HttpMethod,
+                sensitiveParams,
+              );
+            }
+            return;
+          }
+
+          const measurement = await executeHttpRequest(requestConfig, this.abortController.signal);
+          recordOutcome(
+            measurement,
+            requestSafeEndpoint,
+            requestConfig.method,
+            requestSensitiveParams,
+          );
+        };
+
+        const task = runWorkerTask().finally(() => {
+          inFlightCount -= 1;
+          inFlightPromises.delete(task);
+        });
 
         inFlightPromises.add(task);
       }

@@ -123,5 +123,6 @@ th { color: var(--muted); font-weight: 600; }
 @media print {
   body { background: #ffffff; color: #000000; }
   .actions, .filters { display: none; }
+  .metric, .insight, .chart-card, table, tr { break-inside: avoid; page-break-inside: avoid; }
 }
 `;

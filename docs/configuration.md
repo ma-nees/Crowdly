@@ -1,5 +1,7 @@
 # Configuration (`crowdly.config.json`)
 
+![Crowdly CLI Command Deck](../assets/cli-command-deck.svg)
+
 Crowdly supports reusable, Zod-validated configuration files (`version: 1`) generated with `crowdly init` and validated with `crowdly config validate`.
 
 ---
