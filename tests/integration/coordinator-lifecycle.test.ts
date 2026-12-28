@@ -147,4 +147,63 @@ describe('Coordinator execution lifecycle integration', () => {
       await new Promise<void>((r) => target.close(() => r()));
     }
   });
+
+  it('handles cancel-before-start race via pending cancellation (202) and skips dispatch', async () => {
+    const secret = 'race-secret';
+    const coord = await startCoordinatorServer({ sharedSecret: secret });
+    const w1 = await startWorkerServer({
+      workerId: 'w-race',
+      region: 'local',
+      sharedSecret: secret,
+    });
+
+    try {
+      await w1.registerWith(coord.url);
+
+      // Cancel arrives BEFORE POST /executions
+      const cancelPayload = JSON.stringify({ executionId: 'exec-race-1' });
+      const cancelRes = await fetch(`${coord.url}/executions/exec-race-1/cancel`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Crowdly-Signature': signWorkerPayload(cancelPayload, secret),
+        },
+        body: cancelPayload,
+      });
+      expect(cancelRes.status).toBe(202);
+      expect(await cancelRes.json()).toEqual({
+        ok: true,
+        executionId: 'exec-race-1',
+        status: 'cancellation_pending',
+      });
+
+      // Subsequent start for the same executionId must immediately return cancelled without dispatching
+      const execPayload = JSON.stringify({
+        executionId: 'exec-race-1',
+        url: 'http://127.0.0.1:9999/never-called',
+        users: 2,
+        rate: 10,
+        durationMs: 5_000,
+        maxRequests: 5,
+      });
+      const execRes = await fetch(`${coord.url}/executions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Crowdly-Signature': signWorkerPayload(execPayload, secret),
+        },
+        body: execPayload,
+      });
+      expect(execRes.status).toBe(200);
+      expect(await execRes.json()).toEqual({
+        executionId: 'exec-race-1',
+        status: 'cancelled',
+        workers: 0,
+        regions: [],
+      });
+    } finally {
+      await w1.close();
+      await coord.close();
+    }
+  });
 });

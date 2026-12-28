@@ -70,6 +70,8 @@ export function startCoordinatorServer(
     string,
     { status: 'running' | 'cancelled'; workers: WorkerRegistration[] }
   >();
+  const pendingCancellations = new Set<string>();
+  const MAX_PENDING_CANCELLATIONS = 1_000;
   const host = options.host ?? '127.0.0.1';
   const port = options.port ?? 0;
 
@@ -126,6 +128,10 @@ export function startCoordinatorServer(
       }
 
       const executionId = spec.executionId;
+      if (pendingCancellations.delete(executionId)) {
+        sendJson(res, 200, { executionId, status: 'cancelled', workers: 0, regions: [] });
+        return;
+      }
       if (activeExecutions.has(executionId)) {
         sendJson(res, 409, { error: `Execution ID "${executionId}" is already active` });
         return;
@@ -235,7 +241,12 @@ export function startCoordinatorServer(
       const execId = cancelMatch[1]!;
       const execState = activeExecutions.get(execId);
       if (!execState) {
-        sendJson(res, 404, { error: 'Execution not found or already finished' });
+        if (pendingCancellations.size >= MAX_PENDING_CANCELLATIONS) {
+          const first = pendingCancellations.values().next().value;
+          if (first !== undefined) pendingCancellations.delete(first);
+        }
+        pendingCancellations.add(execId);
+        sendJson(res, 202, { ok: true, executionId: execId, status: 'cancellation_pending' });
         return;
       }
       execState.status = 'cancelled';
