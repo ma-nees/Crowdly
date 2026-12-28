@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import { createRequire } from 'node:module';
 import { registerAnalyzeCommand } from '../commands/analyze.js';
 import { registerConfigCommand } from '../commands/config.js';
+import { registerDistributeCommand } from '../commands/distribute.js';
 import { registerDocsCommand } from '../commands/docs.js';
 import { registerHistoryCommand } from '../commands/history.js';
 import { registerInitCommand } from '../commands/init.js';
@@ -33,6 +34,7 @@ export function createProgram(): Command {
   registerProfileCommand(program);
   registerDocsCommand(program);
   registerAnalyzeCommand(program);
+  registerDistributeCommand(program);
 
   return program;
 }

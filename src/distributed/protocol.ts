@@ -10,6 +10,7 @@ export const WorkerRegistrationSchema = z.object({
   endpointUrl: z.string().url(),
   maxUsers: z.number().int().positive(),
   maxRps: z.number().positive(),
+  maxRequests: z.number().int().positive().optional(),
   registeredAt: z.string(),
 });
 
@@ -160,16 +161,30 @@ export function partitionWorkload(
   const assignedUsers = allocateWithCapacity(totalUsers, userCaps, true);
   const assignedRps = allocateWithCapacity(totalRps, rpsCaps, false);
 
-  const n = workers.length;
-  const baseMax = Math.floor(totalMaxRequests / n);
-  const remMax = totalMaxRequests % n;
+  let assignedMaxRequests: number[];
+  const hasExplicitMaxReqCap = workers.some((w) => w.maxRequests !== undefined);
+  if (hasExplicitMaxReqCap) {
+    const maxReqCaps = workers.map((w) => w.maxRequests ?? totalMaxRequests);
+    const capacityMaxReq = maxReqCaps.reduce((s, c) => s + c, 0);
+    if (totalMaxRequests > capacityMaxReq) {
+      throw new Error(
+        `Requested maxRequests (${totalMaxRequests}) exceeds total worker capacity (${capacityMaxReq}).`,
+      );
+    }
+    assignedMaxRequests = allocateWithCapacity(totalMaxRequests, maxReqCaps, true);
+  } else {
+    const n = workers.length;
+    const baseMax = Math.floor(totalMaxRequests / n);
+    const remMax = totalMaxRequests % n;
+    assignedMaxRequests = workers.map((_, i) => baseMax + (i < remMax ? 1 : 0));
+  }
 
   return workers.map((w, i) => ({
     workerId: w.workerId,
     region: w.region,
     assignedUsers: assignedUsers[i]!,
     assignedRps: assignedRps[i]!,
-    assignedMaxRequests: baseMax + (i < remMax ? 1 : 0),
+    assignedMaxRequests: assignedMaxRequests[i]!,
   }));
 }
 
