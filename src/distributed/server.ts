@@ -1,12 +1,25 @@
+import { randomUUID } from 'node:crypto';
 import http from 'node:http';
+import { z } from 'zod';
 import {
   aggregateRegionalResults,
+  partitionWorkload,
+  signWorkerPayload,
   verifyWorkerSignature,
   WorkerRegistrationSchema,
   WorkerResultReportSchema,
   type WorkerRegistration,
   type WorkerResultReport,
 } from './protocol.js';
+
+const StartExecutionSchema = z.object({
+  url: z.string().url(),
+  users: z.number().int().positive(),
+  rate: z.number().positive(),
+  durationMs: z.number().int().positive(),
+  maxRequests: z.number().int().positive(),
+  authorized: z.boolean().optional(),
+});
 
 export interface CoordinatorServerOptions {
   port?: number;
@@ -53,6 +66,10 @@ export function startCoordinatorServer(
   options: CoordinatorServerOptions,
 ): Promise<CoordinatorHandle> {
   const workers = new Map<string, WorkerRegistration>();
+  const activeExecutions = new Map<
+    string,
+    { status: 'running' | 'cancelled'; workers: WorkerRegistration[] }
+  >();
   const host = options.host ?? '127.0.0.1';
   const port = options.port ?? 0;
 
@@ -67,6 +84,150 @@ export function startCoordinatorServer(
 
     if (method === 'GET' && url === '/workers') {
       sendJson(res, 200, { workers: [...workers.values()] });
+      return;
+    }
+
+    if (method === 'POST' && url === '/executions') {
+      let raw: string;
+      try {
+        raw = await readBody(req);
+      } catch {
+        sendJson(res, 413, { error: 'Request payload exceeds 1 MB limit' });
+        return;
+      }
+      const signature = req.headers['x-crowdly-signature'];
+      if (
+        typeof signature !== 'string' ||
+        !verifyWorkerSignature(raw, signature, options.sharedSecret)
+      ) {
+        sendJson(res, 401, { error: 'Invalid or missing X-Crowdly-Signature' });
+        return;
+      }
+      if (workers.size === 0) {
+        sendJson(res, 409, { error: 'No workers registered with coordinator' });
+        return;
+      }
+
+      let spec: z.infer<typeof StartExecutionSchema>;
+      try {
+        spec = StartExecutionSchema.parse(JSON.parse(raw));
+      } catch (err) {
+        sendJson(res, 400, { error: err instanceof Error ? err.message : 'Invalid payload' });
+        return;
+      }
+
+      const workerList = [...workers.values()];
+      let slices;
+      try {
+        slices = partitionWorkload(workerList, spec.users, spec.rate, spec.maxRequests);
+      } catch (err) {
+        sendJson(res, 400, { error: err instanceof Error ? err.message : 'Allocation failed' });
+        return;
+      }
+
+      const executionId = randomUUID();
+      const execState: { status: 'running' | 'cancelled'; workers: WorkerRegistration[] } = {
+        status: 'running',
+        workers: workerList,
+      };
+      activeExecutions.set(executionId, execState);
+
+      try {
+        const results = await Promise.all(
+          slices.map(async (slice) => {
+            const worker = workerList.find((w) => w.workerId === slice.workerId)!;
+            const payload = JSON.stringify({
+              config: {
+                url: spec.url,
+                method: 'GET',
+                headers: {},
+                body: null,
+                users: slice.assignedUsers,
+                rate: slice.assignedRps,
+                concurrency: Math.max(1, slice.assignedUsers),
+                durationMs: spec.durationMs,
+                rampUpMs: 0,
+                rampDownMs: 0,
+                timeoutMs: 10_000,
+                maxRequests: slice.assignedMaxRequests,
+                authorized: Boolean(spec.authorized),
+                allowPrivate: false,
+                environment: 'development',
+                mode: 'normal',
+              },
+            });
+            const workerRes = await fetch(`${worker.endpointUrl.replace(/\/+$/, '')}/execute`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Crowdly-Signature': signWorkerPayload(payload, options.sharedSecret),
+              },
+              body: payload,
+            });
+            if (!workerRes.ok) {
+              throw new Error(`Worker ${worker.workerId} failed with HTTP ${workerRes.status}`);
+            }
+            return WorkerResultReportSchema.parse(await workerRes.json());
+          }),
+        );
+
+        const deduped = new Map<string, WorkerResultReport>();
+        for (const r of results) {
+          deduped.set(r.workerId, r);
+        }
+        const regions = aggregateRegionalResults([...deduped.values()]);
+        const finalStatus = execState.status === 'cancelled' ? 'cancelled' : 'completed';
+        sendJson(res, 200, { executionId, status: finalStatus, workers: deduped.size, regions });
+      } catch (err) {
+        sendJson(res, 502, {
+          executionId,
+          status: execState.status === 'cancelled' ? 'cancelled' : 'failed',
+          error: err instanceof Error ? err.message : String(err),
+        });
+      } finally {
+        activeExecutions.delete(executionId);
+      }
+      return;
+    }
+
+    const cancelMatch = method === 'POST' ? url.match(/^\/executions\/([^/]+)\/cancel$/) : null;
+    if (cancelMatch) {
+      let raw: string;
+      try {
+        raw = await readBody(req);
+      } catch {
+        sendJson(res, 413, { error: 'Request payload exceeds 1 MB limit' });
+        return;
+      }
+      const signature = req.headers['x-crowdly-signature'];
+      if (
+        typeof signature !== 'string' ||
+        !verifyWorkerSignature(raw, signature, options.sharedSecret)
+      ) {
+        sendJson(res, 401, { error: 'Invalid or missing X-Crowdly-Signature' });
+        return;
+      }
+      const execId = cancelMatch[1]!;
+      const execState = activeExecutions.get(execId);
+      if (!execState) {
+        sendJson(res, 404, { error: 'Execution not found or already finished' });
+        return;
+      }
+      execState.status = 'cancelled';
+      await Promise.allSettled(
+        execState.workers.map((w) => {
+          const payload = '{}';
+          return fetch(`${w.endpointUrl.replace(/\/+$/, '')}/cancel`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Crowdly-Signature': signWorkerPayload(payload, options.sharedSecret),
+            },
+            body: payload,
+          });
+        }),
+      );
+      sendJson(res, 200, { ok: true, executionId: execId, status: 'cancelled' });
       return;
     }
 

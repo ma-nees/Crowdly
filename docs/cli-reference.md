@@ -1,6 +1,6 @@
 # CLI Reference (Crowdly v1.0.0)
 
-Crowdly exposes nine top-level commands under `crowdly`:
+Crowdly exposes ten top-level commands under `crowdly`:
 
 ```text
 crowdly [options] [command]
@@ -13,6 +13,7 @@ crowdly [options] [command]
   profile                  Manage named Crowdly test configuration profiles
   docs [options] [topic]   Browse bundled offline documentation topics
   analyze [options] <file> Analyze a generated report.json (optional AI provider, offline fallback)
+  distribute               Run distributed HTTP load tests using a coordinator and workers
 ```
 
 Global flags: `-v, --version` (outputs `1.0.0`), `-h, --help`.

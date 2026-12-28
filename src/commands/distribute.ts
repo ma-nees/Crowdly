@@ -1,12 +1,6 @@
 import type { Command } from 'commander';
 import { parseDurationMs } from '../config/schema.js';
-import {
-  partitionWorkload,
-  signWorkerPayload,
-  WorkerResultReportSchema,
-  type WorkerRegistration,
-  type WorkerResultReport,
-} from '../distributed/protocol.js';
+import { signWorkerPayload } from '../distributed/protocol.js';
 import { startCoordinatorServer } from '../distributed/server.js';
 import { startWorkerServer } from '../distributed/worker.js';
 
@@ -105,92 +99,37 @@ export function registerDistributeCommand(program: Command): void {
         },
       ) => {
         const coordUrl = opts.coordinator.replace(/\/+$/, '');
-        const listRes = await fetch(`${coordUrl}/workers`);
-        if (!listRes.ok) {
-          throw new Error(`Failed to fetch workers from coordinator (HTTP ${listRes.status})`);
-        }
-        const { workers } = (await listRes.json()) as { workers: WorkerRegistration[] };
-        if (!workers || workers.length === 0) {
-          throw new Error('No workers registered with coordinator.');
-        }
-
         const totalUsers = Number(opts.users);
         const totalRps = Number(opts.rate);
         const totalMaxRequests = Number(opts.maxRequests);
         const durationMs = parseDurationMs(opts.duration);
-        const slices = partitionWorkload(workers, totalUsers, totalRps, totalMaxRequests);
 
-        const cancelAll = async () => {
-          await Promise.allSettled(
-            workers.map((w) => {
-              const payload = '{}';
-              return fetch(`${w.endpointUrl.replace(/\/+$/, '')}/cancel`, {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  'X-Crowdly-Signature': signWorkerPayload(payload, opts.secret),
-                },
-                body: payload,
-              });
-            }),
-          );
-        };
-        process.once('SIGINT', () => {
-          void cancelAll();
+        const execPayload = JSON.stringify({
+          url,
+          users: totalUsers,
+          rate: totalRps,
+          durationMs,
+          maxRequests: totalMaxRequests,
+          authorized: opts.authorized,
         });
-
-        const reports: WorkerResultReport[] = await Promise.all(
-          slices.map(async (slice) => {
-            const worker = workers.find((w) => w.workerId === slice.workerId)!;
-            const payload = JSON.stringify({
-              config: {
-                url,
-                method: 'GET',
-                headers: {},
-                body: null,
-                users: slice.assignedUsers,
-                rate: slice.assignedRps,
-                concurrency: Math.max(1, slice.assignedUsers),
-                durationMs,
-                rampUpMs: 0,
-                rampDownMs: 0,
-                timeoutMs: 10_000,
-                maxRequests: slice.assignedMaxRequests,
-                authorized: opts.authorized,
-                allowPrivate: false,
-                environment: 'development',
-                mode: 'normal',
-              },
-            });
-            const res = await fetch(`${worker.endpointUrl.replace(/\/+$/, '')}/execute`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'X-Crowdly-Signature': signWorkerPayload(payload, opts.secret),
-              },
-              body: payload,
-            });
-            if (!res.ok) {
-              throw new Error(`Worker ${worker.workerId} execution failed (HTTP ${res.status})`);
-            }
-            return WorkerResultReportSchema.parse(await res.json());
-          }),
-        );
-
-        const aggPayload = JSON.stringify({ reports });
-        const aggRes = await fetch(`${coordUrl}/aggregate`, {
+        const execRes = await fetch(`${coordUrl}/executions`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'X-Crowdly-Signature': signWorkerPayload(aggPayload, opts.secret),
+            'X-Crowdly-Signature': signWorkerPayload(execPayload, opts.secret),
           },
-          body: aggPayload,
+          body: execPayload,
         });
-        if (!aggRes.ok) {
-          throw new Error(`Coordinator aggregation failed (HTTP ${aggRes.status})`);
+        if (!execRes.ok) {
+          throw new Error(`Coordinator execution failed (HTTP ${execRes.status})`);
         }
-        const agg = (await aggRes.json()) as { regions: unknown[] };
-        console.log(JSON.stringify({ workers: reports.length, regions: agg.regions }, null, 2));
+        const summary = (await execRes.json()) as {
+          executionId: string;
+          status: string;
+          workers: number;
+          regions: unknown[];
+        };
+        console.log(JSON.stringify(summary, null, 2));
       },
     );
 }
