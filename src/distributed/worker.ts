@@ -31,10 +31,18 @@ const ExecuteRequestSchema = z.object({
   config: LoadTestConfigSchema,
 });
 
+const MAX_BODY_BYTES = 1_048_576;
+
 async function readBody(req: http.IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
+  let total = 0;
   for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string));
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
+    total += buf.length;
+    if (total > MAX_BODY_BYTES) {
+      throw new Error('PAYLOAD_TOO_LARGE');
+    }
+    chunks.push(buf);
   }
   return Buffer.concat(chunks).toString('utf8');
 }
@@ -57,7 +65,7 @@ export function startWorkerServer(options: WorkerServerOptions): Promise<WorkerH
   const port = options.port ?? 0;
   const maxUsers = options.maxUsers ?? 100;
   const maxRps = options.maxRps ?? 500;
-  let activeAbort: AbortController | undefined;
+  let busy = false;
 
   const server = http.createServer(async (req, res) => {
     const method = req.method ?? 'GET';
@@ -68,13 +76,19 @@ export function startWorkerServer(options: WorkerServerOptions): Promise<WorkerH
         status: 'ok',
         workerId: options.workerId,
         region: options.region,
-        busy: Boolean(activeAbort),
+        busy,
       });
       return;
     }
 
     if (method === 'POST' && url === '/execute') {
-      const raw = await readBody(req);
+      let raw: string;
+      try {
+        raw = await readBody(req);
+      } catch {
+        sendJson(res, 413, { error: 'Request payload exceeds 1 MB limit' });
+        return;
+      }
       const signature = req.headers['x-crowdly-signature'];
       if (
         typeof signature !== 'string' ||
@@ -84,7 +98,7 @@ export function startWorkerServer(options: WorkerServerOptions): Promise<WorkerH
         return;
       }
 
-      if (activeAbort) {
+      if (busy) {
         sendJson(res, 409, { error: 'Worker is already executing a workload' });
         return;
       }
@@ -97,7 +111,7 @@ export function startWorkerServer(options: WorkerServerOptions): Promise<WorkerH
         return;
       }
 
-      activeAbort = new AbortController();
+      busy = true;
       try {
         const engine = new LoadTestEngine(config);
         const result = await engine.run();
@@ -115,7 +129,7 @@ export function startWorkerServer(options: WorkerServerOptions): Promise<WorkerH
       } catch (err) {
         sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
       } finally {
-        activeAbort = undefined;
+        busy = false;
       }
       return;
     }
@@ -159,12 +173,10 @@ export function startWorkerServer(options: WorkerServerOptions): Promise<WorkerH
             throw new Error(`Worker registration failed with HTTP ${response.status}`);
           }
         },
-        close: () => {
-          activeAbort?.abort();
-          return new Promise<void>((resClose, rejClose) => {
+        close: () =>
+          new Promise<void>((resClose, rejClose) => {
             server.close((err) => (err ? rejClose(err) : resClose()));
-          });
-        },
+          }),
       });
     });
   });

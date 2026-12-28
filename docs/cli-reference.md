@@ -169,3 +169,18 @@ crowdly openapi inspect ./openapi.yaml --json
 ```
 
 Validates local OpenAPI 3.0.x / 3.1.x JSON or YAML specifications while rejecting remote `$ref` URIs and symlink escapes.
+
+## `crowdly docs [topic]`
+
+Browse bundled offline Markdown documentation topics without leaving the terminal.
+
+- `-l, --list` — List all available documentation topics.
+- `--path` — Print the resolved path to the docs directory or topic file.
+
+## `crowdly analyze <reportFile>`
+
+Analyze a generated `report.json` file. Disabled by default (offline evidence/hypothesis fallback); set `CROWDLY_AI_API_KEY` to enable an OpenAI-compatible provider.
+
+- `--model <model>` — AI model name (defaults to `CROWDLY_AI_MODEL` or `gpt-4o-mini`).
+- `--endpoint <url>` — OpenAI-compatible endpoint URL (defaults to `CROWDLY_AI_ENDPOINT`).
+- `--json` — Emit structured JSON output.

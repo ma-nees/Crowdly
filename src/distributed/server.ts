@@ -20,10 +20,18 @@ export interface CoordinatorHandle {
   close: () => Promise<void>;
 }
 
+const MAX_BODY_BYTES = 1_048_576;
+
 async function readBody(req: http.IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
+  let total = 0;
   for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string));
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
+    total += buf.length;
+    if (total > MAX_BODY_BYTES) {
+      throw new Error('PAYLOAD_TOO_LARGE');
+    }
+    chunks.push(buf);
   }
   return Buffer.concat(chunks).toString('utf8');
 }
@@ -62,7 +70,13 @@ export function startCoordinatorServer(
     }
 
     if (method === 'POST' && (url === '/register' || url === '/aggregate')) {
-      const raw = await readBody(req);
+      let raw: string;
+      try {
+        raw = await readBody(req);
+      } catch {
+        sendJson(res, 413, { error: 'Request payload exceeds 1 MB limit' });
+        return;
+      }
       const signature = req.headers['x-crowdly-signature'];
       if (
         typeof signature !== 'string' ||
@@ -85,8 +99,14 @@ export function startCoordinatorServer(
 
       try {
         const parsed = JSON.parse(raw) as { reports?: WorkerResultReport[] };
-        const reports = Array.isArray(parsed.reports) ? parsed.reports : [];
-        const regions = aggregateRegionalResults(reports);
+        const rawReports = Array.isArray(parsed.reports) ? parsed.reports : [];
+        const deduped = new Map<string, WorkerResultReport>();
+        for (const r of rawReports) {
+          if (r && typeof r.workerId === 'string') {
+            deduped.set(r.workerId, r);
+          }
+        }
+        const regions = aggregateRegionalResults([...deduped.values()]);
         sendJson(res, 200, { regions });
       } catch (err) {
         sendJson(res, 400, { error: err instanceof Error ? err.message : 'Invalid payload' });

@@ -75,6 +75,16 @@ export function partitionWorkload(
   if (workers.length === 0) {
     throw new Error('Cannot partition workload: no workers registered.');
   }
+  const capacityUsers = workers.reduce((s, w) => s + w.maxUsers, 0);
+  const capacityRps = workers.reduce((s, w) => s + w.maxRps, 0);
+  if (totalUsers > capacityUsers) {
+    throw new Error(
+      `Requested users (${totalUsers}) exceeds total worker capacity (${capacityUsers}).`,
+    );
+  }
+  if (totalRps > capacityRps) {
+    throw new Error(`Requested RPS (${totalRps}) exceeds total worker capacity (${capacityRps}).`);
+  }
   const n = workers.length;
   const baseUsers = Math.floor(totalUsers / n);
   const remUsers = totalUsers % n;
