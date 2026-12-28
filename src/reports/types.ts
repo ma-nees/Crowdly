@@ -22,6 +22,47 @@ export interface TimelineEvent {
   details?: string;
 }
 
+export interface TimelineBucket {
+  timestamp: string;
+  elapsedMs: number;
+  durationMs: number;
+  totalRequests: number;
+  successfulRequests: number;
+  failedRequests: number;
+  targetRps: number;
+  achievedRps: number;
+  activeUsers: number;
+  inFlightRequests: number;
+  errorRatePercent: number;
+  latency: LatencyStats;
+  statusDistribution: Record<number, number>;
+}
+
+export type BreakingPointSignalKind =
+  'throughput_plateau' | 'latency_deterioration' | 'error_rate_spike' | 'throughput_collapse';
+
+export interface BreakingPointSignal {
+  kind: BreakingPointSignalKind;
+  observedFact: string;
+  inferredHypothesis: string;
+  evidenceBuckets: number[];
+}
+
+export interface BreakingPointAnalysis {
+  status: 'detected' | 'not_detected' | 'insufficient_data';
+  summary: string;
+  candidateInterval?: {
+    elapsedStartMs: number;
+    elapsedEndMs: number;
+    targetRps: number;
+    activeUsers: number;
+    achievedRps: number;
+    p95Ms: number;
+    errorRatePercent: number;
+  };
+  signals: BreakingPointSignal[];
+}
+
 export interface PerformanceInsight {
   severity: 'info' | 'warning' | 'critical';
   title: string;
@@ -64,6 +105,7 @@ export interface ReportData {
   statusCodes: Record<number, number>;
   errors: Partial<Record<ErrorCategory, number>>;
   insights: PerformanceInsight[];
+  breakingPoint?: BreakingPointAnalysis;
   termination: {
     reason: TerminationReason;
   };
@@ -77,6 +119,8 @@ export interface ReportGeneratorOptions {
   generatedAt?: Date;
   failures?: FailureRecord[];
   timeline?: TimelineEvent[];
+  timeBuckets?: TimelineBucket[];
+  sampleIntervalMs?: number;
   sensitiveQueryParams?: Iterable<string>;
 }
 

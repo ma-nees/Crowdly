@@ -1,4 +1,8 @@
-import { computeLatencyStats, type LatencyStats } from './statistics.js';
+import {
+  BoundedLatencySampler,
+  DEFAULT_LATENCY_RESERVOIR_SIZE,
+  type LatencyStats,
+} from './statistics.js';
 
 export type ErrorCategory =
   | 'http_3xx'
@@ -31,20 +35,30 @@ export interface MetricsSummary {
   errorCategories: Partial<Record<ErrorCategory, number>>;
 }
 
+export interface MetricsCollectorOptions {
+  maxLatencySamples?: number;
+}
+
 /**
- * Collects per-request measurements and computes aggregated load-test metrics.
+ * Collects per-request measurements in bounded memory and computes aggregated load-test metrics.
  */
 export class MetricsCollector {
   private totalRequests = 0;
   private successfulRequests = 0;
   private failedRequests = 0;
-  private readonly latenciesMs: number[] = [];
-  private readonly statusDistribution: Record<number, number> = {};
-  private readonly errorCategories: Partial<Record<ErrorCategory, number>> = {};
+  private readonly sampler: BoundedLatencySampler;
+  private statusDistribution: Record<number, number> = {};
+  private errorCategories: Partial<Record<ErrorCategory, number>> = {};
+
+  constructor(options?: MetricsCollectorOptions) {
+    this.sampler = new BoundedLatencySampler(
+      options?.maxLatencySamples ?? DEFAULT_LATENCY_RESERVOIR_SIZE,
+    );
+  }
 
   record(measurement: RequestMeasurement): void {
     this.totalRequests += 1;
-    this.latenciesMs.push(measurement.latencyMs);
+    this.sampler.record(measurement.latencyMs);
 
     if (measurement.statusCode !== undefined) {
       this.statusDistribution[measurement.statusCode] =
@@ -60,8 +74,21 @@ export class MetricsCollector {
     }
   }
 
+  getTotalRequests(): number {
+    return this.totalRequests;
+  }
+
   getLatencies(): number[] {
-    return [...this.latenciesMs];
+    return this.sampler.getSamples();
+  }
+
+  reset(): void {
+    this.totalRequests = 0;
+    this.successfulRequests = 0;
+    this.failedRequests = 0;
+    this.sampler.reset();
+    this.statusDistribution = {};
+    this.errorCategories = {};
   }
 
   summarize(elapsedMs: number): MetricsSummary {
@@ -74,7 +101,7 @@ export class MetricsCollector {
       failedRequests: this.failedRequests,
       elapsedMs,
       requestsPerSecond,
-      latency: computeLatencyStats(this.latenciesMs),
+      latency: this.sampler.summarize(),
       statusDistribution: { ...this.statusDistribution },
       errorCategories: { ...this.errorCategories },
     };

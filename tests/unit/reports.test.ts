@@ -352,4 +352,141 @@ describe('HTML report template', () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  it('renders offline SVG performance charts, handles empty buckets, and escapes XSS in charts', async () => {
+    const { renderPerformanceCharts } = await import('../../src/reports/html/charts.js');
+    const emptyHtml = renderPerformanceCharts([]);
+    expect(emptyHtml).toContain('Requires at least 2 time buckets');
+
+    const buckets = [
+      {
+        timestamp: '2026-01-01T00:00:01.000Z',
+        elapsedMs: 1_000,
+        durationMs: 1_000,
+        totalRequests: 20,
+        successfulRequests: 20,
+        failedRequests: 0,
+        targetRps: 20,
+        achievedRps: 20,
+        activeUsers: 5,
+        inFlightRequests: 1,
+        errorRatePercent: 0,
+        latency: { minMs: 5, maxMs: 25, avgMs: 12, p50Ms: 10, p90Ms: 20, p95Ms: 22, p99Ms: 24 },
+        statusDistribution: { 200: 20 },
+      },
+      {
+        timestamp: '2026-01-01T00:00:02.000Z',
+        elapsedMs: 2_000,
+        durationMs: 1_000,
+        totalRequests: 20,
+        successfulRequests: 16,
+        failedRequests: 4,
+        targetRps: 40,
+        achievedRps: 20,
+        activeUsers: 10,
+        inFlightRequests: 4,
+        errorRatePercent: 20,
+        latency: { minMs: 10, maxMs: 120, avgMs: 45, p50Ms: 35, p90Ms: 90, p95Ms: 110, p99Ms: 118 },
+        statusDistribution: { 200: 16, 500: 4 },
+      },
+    ];
+
+    const chartsHtml = renderPerformanceCharts(buckets, [
+      {
+        method: 'GET',
+        path: '/<script>alert(1)</script>',
+        url: 'http://127.0.0.1:3000/a',
+        totalRequests: 20,
+        successfulRequests: 20,
+        failedRequests: 0,
+        elapsedMs: 1_000,
+        requestsPerSecond: 20,
+        latency: { minMs: 5, maxMs: 25, avgMs: 12, p50Ms: 10, p90Ms: 20, p95Ms: 22, p99Ms: 24 },
+        statusDistribution: { 200: 20 },
+        errorCategories: {},
+        terminationReason: 'max_requests_reached',
+      },
+      {
+        method: 'POST',
+        path: '/items',
+        url: 'http://127.0.0.1:3000/b',
+        totalRequests: 20,
+        successfulRequests: 16,
+        failedRequests: 4,
+        elapsedMs: 1_000,
+        requestsPerSecond: 20,
+        latency: { minMs: 10, maxMs: 120, avgMs: 45, p50Ms: 35, p90Ms: 90, p95Ms: 110, p99Ms: 118 },
+        statusDistribution: { 200: 16, 500: 4 },
+        errorCategories: { http_5xx: 4 },
+        terminationReason: 'max_requests_reached',
+      },
+    ]);
+
+    expect(chartsHtml).toContain('<svg');
+    expect(chartsHtml).toContain('Throughput (Target vs Achieved RPS)');
+    expect(chartsHtml).toContain('Latency Trends (Avg / P95 / P99)');
+    expect(chartsHtml).toContain('Endpoint Comparison');
+    expect(chartsHtml).not.toContain('<script>alert(1)</script>');
+    expect(chartsHtml).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+  });
+
+  it('detects breaking points accurately and resists false positives on short/healthy runs', async () => {
+    const { analyzeBreakingPoint } = await import('../../src/reports/breaking-point.js');
+    const sample = createSampleResult();
+
+    // Insufficient data (< 3 buckets)
+    expect(analyzeBreakingPoint([], sample).status).toBe('insufficient_data');
+
+    const makeBucket = (
+      elapsedMs: number,
+      targetRps: number,
+      achievedRps: number,
+      p95Ms: number,
+      failedRequests: number,
+    ) => ({
+      timestamp: '2026-01-01T00:00:00.000Z',
+      elapsedMs,
+      durationMs: 1_000,
+      totalRequests: 20,
+      successfulRequests: 20 - failedRequests,
+      failedRequests,
+      targetRps,
+      achievedRps,
+      activeUsers: 10,
+      inFlightRequests: 1,
+      errorRatePercent: (failedRequests / 20) * 100,
+      latency: {
+        minMs: 5,
+        maxMs: p95Ms + 10,
+        avgMs: p95Ms * 0.6,
+        p50Ms: p95Ms * 0.5,
+        p90Ms: p95Ms * 0.9,
+        p95Ms,
+        p99Ms: p95Ms + 5,
+      },
+      statusDistribution: { 200: 20 - failedRequests },
+    });
+
+    // Healthy run -> not_detected
+    const healthy = [
+      makeBucket(1_000, 20, 20, 15, 0),
+      makeBucket(2_000, 20, 20, 18, 0),
+      makeBucket(3_000, 20, 20, 17, 0),
+    ];
+    expect(analyzeBreakingPoint(healthy, sample).status).toBe('not_detected');
+
+    // Sustained latency + error spike + throughput collapse -> detected
+    const degraded = [
+      makeBucket(1_000, 20, 20, 15, 0),
+      makeBucket(2_000, 40, 38, 22, 0),
+      makeBucket(3_000, 60, 18, 120, 6),
+      makeBucket(4_000, 60, 15, 160, 8),
+    ];
+    const analysis = analyzeBreakingPoint(degraded, sample);
+    expect(analysis.status).toBe('detected');
+    expect(analysis.signals.some((s) => s.kind === 'latency_deterioration')).toBe(true);
+    expect(analysis.signals.some((s) => s.kind === 'error_rate_spike')).toBe(true);
+    expect(analysis.signals.some((s) => s.kind === 'throughput_collapse')).toBe(true);
+    expect(analysis.candidateInterval?.elapsedEndMs).toBe(3_000);
+  });
 });

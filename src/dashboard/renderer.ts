@@ -7,6 +7,7 @@ import {
   formatPercent,
   formatProgressBar,
   formatRps,
+  formatSparkline,
   truncateAnsi,
 } from './formatters.js';
 
@@ -40,6 +41,13 @@ export function renderDashboard(progress: LoadTestProgress, options: RenderOptio
       ? colorize('RUNNING', '32', useColor)
       : colorize('STOPPING', '33', useColor);
 
+  const errorRate =
+    progress.errorRatePercent ?? (total > 0 ? (metrics.failedRequests / total) * 100 : 0);
+  const sparkline =
+    progress.rpsHistory && progress.rpsHistory.length >= 2
+      ? formatSparkline(progress.rpsHistory, 16)
+      : '';
+
   const lines: string[] = [
     title,
     '',
@@ -49,10 +57,11 @@ export function renderDashboard(progress: LoadTestProgress, options: RenderOptio
     colorize('  REQUESTS', '1', useColor),
     `  ${'Total'.padEnd(12)}${'Successful'.padEnd(17)}Failed`,
     `  ${formatNumber(total).padEnd(12)}${colorize(formatNumber(metrics.successfulRequests).padEnd(17), '32', useColor)}${colorize(formatNumber(metrics.failedRequests), metrics.failedRequests > 0 ? '31' : '0', useColor)}`,
+    `  Error Rate: ${errorRate.toFixed(1)}%`,
     '',
     colorize('  PERFORMANCE', '1', useColor),
     `  Target RPS: ${formatRps(progress.targetRps)}`,
-    `  Achieved RPS: ${formatRps(progress.achievedRps)}`,
+    `  Achieved RPS: ${formatRps(progress.achievedRps)}${sparkline ? `  ${colorize(sparkline, '36', useColor)}` : ''}`,
     `  Active Users: ${formatNumber(progress.activeUsers)}`,
     `  In-flight Requests: ${formatNumber(progress.inFlightRequests)}`,
     '',
@@ -66,9 +75,16 @@ export function renderDashboard(progress: LoadTestProgress, options: RenderOptio
     colorize('  PROGRESS', '1', useColor),
     `  ${formatProgressBar(progress.progress, barWidth)}`,
     `  Elapsed: ${formatDuration(progress.elapsedMs)}  Remaining: ${formatDuration(progress.remainingMs)}`,
-    '',
-    colorize('  Press Ctrl+C to stop', '2', useColor),
   ];
+
+  if (progress.recentErrors && progress.recentErrors.length > 0) {
+    lines.push('', colorize('  RECENT ERRORS', '1;31', useColor));
+    for (const err of progress.recentErrors.slice(-3)) {
+      lines.push(`  - ${err}`);
+    }
+  }
+
+  lines.push('', colorize('  Press Ctrl+C to stop', '2', useColor));
 
   return lines.map((line) => truncateAnsi(line, cols)).join('\n');
 }

@@ -409,5 +409,10 @@ describe('HTML Report Generator integration', () => {
     expect(existsSync(paths.reportJsonPath)).toBe(true);
     expect(existsSync(paths.failuresJsonPath)).toBe(true);
     expect(existsSync(paths.timelineJsonPath)).toBe(true);
+
+    const timelineJson = JSON.parse(await readFile(paths.timelineJsonPath, 'utf8'));
+    expect(timelineJson.timelineKind).toBe('time_series');
+    expect(Array.isArray(timelineJson.buckets)).toBe(true);
+    expect(timelineJson.buckets.length).toBeGreaterThanOrEqual(1);
   });
 });

@@ -343,4 +343,34 @@ describe('LiveDashboard lifecycle', () => {
     expect(chunks[2]).toContain('\x1b[');
     expect(chunks[2]).toContain('\x1b[0J');
   });
+
+  it('renders dedicated error rate, RPS sparkline, and recent errors within 40-col width', () => {
+    const output = renderDashboard(
+      createProgressSnapshot({
+        targetRps: 50,
+        achievedRps: 42.5,
+        errorRatePercent: 12.5,
+        rpsHistory: [10, 25, 40, 42.5],
+        recentErrors: [
+          'GET 500: Internal Server Error',
+          'POST 503: Service Unavailable',
+          'GET timeout: Request timed out',
+        ],
+      }),
+      {
+        targetUrl: 'http://localhost:3000/api/items',
+        method: 'GET',
+        columns: 40,
+        useColor: false,
+      },
+    );
+
+    expect(output).toContain('Error Rate');
+    expect(output).toContain('12.5%');
+    expect(output).toContain('RECENT ERRORS');
+    expect(output).toContain('GET 500');
+    for (const line of output.split('\n')) {
+      expect(stripAnsi(line).length).toBeLessThanOrEqual(40);
+    }
+  });
 });

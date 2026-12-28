@@ -1,6 +1,7 @@
 import { escapeHtml, safeJsonForHtml } from '../serializers.js';
 import type { CombinedOpenApiResult } from '../combined.js';
-import type { FailureRecord, ReportData, TimelineEvent } from '../types.js';
+import type { FailureRecord, ReportData, TimelineBucket, TimelineEvent } from '../types.js';
+import { renderPerformanceCharts } from './charts.js';
 import { REPORT_SCRIPTS } from './scripts.js';
 import { REPORT_STYLES } from './styles.js';
 
@@ -21,8 +22,9 @@ export function renderHtmlReport(
   failures: FailureRecord[],
   timeline: TimelineEvent[],
   combinedOpenApi?: CombinedOpenApiResult,
+  timeBuckets: readonly TimelineBucket[] = [],
 ): string {
-  const embeddedPayload = safeJsonForHtml({ report, failures, timeline });
+  const embeddedPayload = safeJsonForHtml({ report, failures, timeline, timeBuckets });
   const statusEntries = Object.entries(report.statusCodes);
   const maxStatus = statusEntries.reduce((m, [, v]) => Math.max(m, v), 0);
 
@@ -72,6 +74,14 @@ export function renderHtmlReport(
       <div class="metric"><div class="label">P50 / P90</div><div class="value">${report.latency.p50Ms.toFixed(1)} / ${report.latency.p90Ms.toFixed(1)}ms</div></div>
       <div class="metric"><div class="label">P95 / P99</div><div class="value">${report.latency.p95Ms.toFixed(1)} / ${report.latency.p99Ms.toFixed(1)}ms</div></div>
     </div>
+    ${
+      report.latency.isApproximate
+        ? `<div class="meta" style="margin-top:8px;">Note: Percentiles are approximated via bounded reservoir sampling (${report.latency.sampleCount ?? 0} sampled of ${report.latency.totalCount ?? 0} total requests); min, max, and average remain exact.</div>`
+        : ''
+    }
+
+    <h2>Performance Charts</h2>
+    ${renderPerformanceCharts(timeBuckets, combinedOpenApi?.operations)}
 
     <h2>Traffic &amp; Status Distribution</h2>
     ${statusEntries.length > 0 ? statusEntries.map(([code, count]) => renderBar(`HTTP ${code}`, count, maxStatus)).join('') : '<div class="empty">No HTTP status codes recorded.</div>'}
@@ -140,6 +150,25 @@ export function renderHtmlReport(
     </div>`,
       )
       .join('')}
+
+    ${
+      report.breakingPoint
+        ? `<h2>Breaking-Point Analysis</h2>
+    <div class="insight ${report.breakingPoint.status === 'detected' ? 'warning' : ''}">
+      <strong>Status: ${escapeHtml(report.breakingPoint.status)}</strong>
+      <div>${escapeHtml(report.breakingPoint.summary)}</div>
+    </div>
+    ${report.breakingPoint.signals
+      .map(
+        (s) => `<div class="insight warning">
+      <strong>${escapeHtml(s.kind)}</strong>
+      <div>Observed fact: ${escapeHtml(s.observedFact)}</div>
+      <div class="meta">Inferred hypothesis: ${escapeHtml(s.inferredHypothesis)}</div>
+    </div>`,
+      )
+      .join('')}`
+        : ''
+    }
 
     <h2>Failure Analysis</h2>
     <div id="failures-summary" class="meta" style="margin-bottom:10px;"></div>

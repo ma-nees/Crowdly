@@ -78,8 +78,16 @@ export async function generateReport(
       ...ev,
       details: ev.details ? sanitizeErrorMessage(ev.details, sensitiveQueryParams) : undefined,
     }));
+    const timeBuckets = options?.timeBuckets ?? result.timeBuckets ?? [];
+    const sampleIntervalMs = options?.sampleIntervalMs ?? result.sampleIntervalMs ?? 1_000;
 
-    const html = renderHtmlReport(report, failures, timeline, options?.combinedOpenApi);
+    const html = renderHtmlReport(
+      report,
+      failures,
+      timeline,
+      options?.combinedOpenApi,
+      timeBuckets,
+    );
     const reportJsonPayload = options?.combinedOpenApi
       ? {
           ...report,
@@ -116,7 +124,9 @@ export async function generateReport(
         JSON.stringify(
           {
             schemaVersion: report.schemaVersion,
-            timelineKind: 'lifecycle',
+            timelineKind: timeBuckets.length > 0 ? 'time_series' : 'lifecycle',
+            sampleIntervalMs,
+            buckets: timeBuckets,
             timeline,
           },
           null,

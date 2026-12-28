@@ -325,4 +325,20 @@ describe('LoadTestEngine integration', () => {
     }).run();
     expect(spikeResult.metrics.totalRequests).toBeGreaterThanOrEqual(1);
   });
+
+  it('collects periodic time-series buckets and flushes on short or cancelled runs', async () => {
+    const result = await new LoadTestEngine({
+      url: `${baseUrl}/ok`,
+      users: 2,
+      rate: 30,
+      concurrency: 2,
+      durationMs: 450,
+      maxRequests: 100,
+    }).run({ sampleIntervalMs: 120 });
+
+    expect(result.timeBuckets).toBeDefined();
+    expect(result.timeBuckets!.length).toBeGreaterThanOrEqual(2);
+    const totalInBuckets = result.timeBuckets!.reduce((sum, b) => sum + b.totalRequests, 0);
+    expect(totalInBuckets).toBe(result.metrics.totalRequests);
+  });
 });

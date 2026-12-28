@@ -1,5 +1,6 @@
 import type { LoadTestResult } from '../engine/engine.js';
 import { redactHeaders } from '../safety/validation.js';
+import { analyzeBreakingPoint } from './breaking-point.js';
 import { redactUrl } from './serializers.js';
 import {
   REPORT_SCHEMA_VERSION,
@@ -156,6 +157,7 @@ export function buildReportData(
     statusCodes: { ...result.metrics.statusDistribution },
     errors: { ...result.metrics.errorCategories },
     insights: generateInsights(result),
+    breakingPoint: analyzeBreakingPoint(result.timeBuckets ?? [], result),
     termination: {
       reason: result.terminationReason,
     },

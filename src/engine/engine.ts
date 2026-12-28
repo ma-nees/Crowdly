@@ -1,7 +1,7 @@
 import { LoadTestConfigSchema, type LoadTestConfig, type LoadTestInput } from '../config/schema.js';
 import { MetricsCollector, type MetricsSummary } from '../metrics/collector.js';
 import { redactUrl, sanitizeErrorMessage } from '../reports/serializers.js';
-import type { FailureRecord, TimelineEvent } from '../reports/types.js';
+import type { FailureRecord, TimelineBucket, TimelineEvent } from '../reports/types.js';
 import { validateTargetSafety } from '../safety/validation.js';
 import { RateController } from '../traffic/rate-controller.js';
 import { WeightedEndpointSelector } from '../traffic/weighted-selector.js';
@@ -9,6 +9,9 @@ import { executeHttpRequest } from './request-executor.js';
 
 const MAX_FAILURE_RECORDS = 1_000;
 const MAX_TIMELINE_EVENTS = 500;
+const MAX_TIMELINE_BUCKETS = 3_600;
+const MAX_RECENT_ERRORS = 3;
+const MAX_RPS_HISTORY = 20;
 
 export type TerminationReason = 'duration_reached' | 'max_requests_reached' | 'cancelled';
 
@@ -22,11 +25,15 @@ export interface LoadTestProgress {
   inFlightRequests: number;
   status: 'RUNNING' | 'STOPPING';
   metrics: MetricsSummary;
+  errorRatePercent?: number;
+  recentErrors?: string[];
+  rpsHistory?: number[];
 }
 
 export interface RunOptions {
   onProgress?: (progress: LoadTestProgress) => void;
   progressIntervalMs?: number;
+  sampleIntervalMs?: number;
   sensitiveQueryParams?: string[];
 }
 
@@ -36,6 +43,8 @@ export interface LoadTestResult {
   metrics: MetricsSummary;
   failures: FailureRecord[];
   timeline: TimelineEvent[];
+  timeBuckets?: TimelineBucket[];
+  sampleIntervalMs?: number;
   latenciesMs?: number[];
 }
 
@@ -111,6 +120,56 @@ export class LoadTestEngine {
       },
     ];
 
+    const bucketCollector = new MetricsCollector({ maxLatencySamples: 2_000 });
+    let lastBucketTimeMs = startTimeMs;
+    const timeBuckets: TimelineBucket[] = [];
+    const recentErrors: string[] = [];
+    const rpsHistory: number[] = [];
+
+    const rawSampleInterval = options?.sampleIntervalMs ?? 1_000;
+    const sampleIntervalMs = Number.isFinite(rawSampleInterval)
+      ? Math.min(60_000, Math.max(100, Math.floor(rawSampleInterval)))
+      : 1_000;
+
+    const flushBucket = (force = false) => {
+      if (timeBuckets.length >= MAX_TIMELINE_BUCKETS) {
+        bucketCollector.reset();
+        return;
+      }
+      if (!force && bucketCollector.getTotalRequests() === 0 && timeBuckets.length > 0) {
+        return;
+      }
+      const nowMs = performance.now();
+      const bucketDurationMs = Math.max(1, nowMs - lastBucketTimeMs);
+      const elapsedMs = Math.max(0, nowMs - startTimeMs);
+      const bucketSummary = bucketCollector.summarize(bucketDurationMs);
+      const errorRatePercent =
+        bucketSummary.totalRequests > 0
+          ? (bucketSummary.failedRequests / bucketSummary.totalRequests) * 100
+          : 0;
+
+      timeBuckets.push({
+        timestamp: new Date().toISOString(),
+        elapsedMs,
+        durationMs: bucketDurationMs,
+        totalRequests: bucketSummary.totalRequests,
+        successfulRequests: bucketSummary.successfulRequests,
+        failedRequests: bucketSummary.failedRequests,
+        targetRps: rateController.getCurrentTargetRate(nowMs),
+        achievedRps: bucketSummary.requestsPerSecond,
+        activeUsers: rateController.getCurrentActiveUsers(this.config.users, nowMs),
+        inFlightRequests: inFlightCount,
+        errorRatePercent,
+        latency: bucketSummary.latency,
+        statusDistribution: bucketSummary.statusDistribution,
+      });
+
+      bucketCollector.reset();
+      lastBucketTimeMs = nowMs;
+    };
+
+    const sampleTimer = setInterval(() => flushBucket(false), sampleIntervalMs);
+
     const emitProgress = () => {
       if (!options?.onProgress) {
         return;
@@ -122,6 +181,13 @@ export class LoadTestEngine {
       const countProgress = Math.min(1, scheduledCount / this.config.maxRequests);
       const progress = Math.max(timeProgress, countProgress);
       const summary = collector.summarize(elapsedMs);
+      const errorRatePercent =
+        summary.totalRequests > 0 ? (summary.failedRequests / summary.totalRequests) * 100 : 0;
+
+      rpsHistory.push(summary.requestsPerSecond);
+      if (rpsHistory.length > MAX_RPS_HISTORY) {
+        rpsHistory.shift();
+      }
 
       try {
         options.onProgress({
@@ -134,6 +200,9 @@ export class LoadTestEngine {
           inFlightRequests: inFlightCount,
           status: this.abortController.signal.aborted ? 'STOPPING' : 'RUNNING',
           metrics: summary,
+          errorRatePercent,
+          recentErrors: [...recentErrors],
+          rpsHistory: [...rpsHistory],
         });
       } catch {
         // Never allow progress/dashboard listener errors to crash the HTTP engine
@@ -220,19 +289,29 @@ export class LoadTestEngine {
         const task = executeHttpRequest(requestConfig, this.abortController.signal)
           .then((measurement) => {
             collector.record(measurement);
-            if (!measurement.success && failures.length < MAX_FAILURE_RECORDS) {
-              failures.push({
-                timestamp: new Date().toISOString(),
-                endpoint: requestSafeEndpoint,
-                method: requestConfig.method,
-                statusCode: measurement.statusCode,
-                errorCategory: measurement.errorCategory ?? 'unknown',
-                errorMessage: sanitizeErrorMessage(
-                  measurement.errorMessage ?? 'Request failed',
-                  requestSensitiveParams,
-                ),
-                latencyMs: measurement.latencyMs,
-              });
+            bucketCollector.record(measurement);
+            if (!measurement.success) {
+              const sanitizedMsg = sanitizeErrorMessage(
+                measurement.errorMessage ?? 'Request failed',
+                requestSensitiveParams,
+              );
+              recentErrors.push(
+                `${requestConfig.method} ${measurement.statusCode ?? measurement.errorCategory ?? 'err'}: ${sanitizedMsg}`,
+              );
+              if (recentErrors.length > MAX_RECENT_ERRORS) {
+                recentErrors.shift();
+              }
+              if (failures.length < MAX_FAILURE_RECORDS) {
+                failures.push({
+                  timestamp: new Date().toISOString(),
+                  endpoint: requestSafeEndpoint,
+                  method: requestConfig.method,
+                  statusCode: measurement.statusCode,
+                  errorCategory: measurement.errorCategory ?? 'unknown',
+                  errorMessage: sanitizedMsg,
+                  latencyMs: measurement.latencyMs,
+                });
+              }
             }
           })
           .finally(() => {
@@ -245,9 +324,13 @@ export class LoadTestEngine {
 
       // Wait for all active in-flight requests to settle or abort cleanly
       await Promise.allSettled(inFlightPromises);
+      if (bucketCollector.getTotalRequests() > 0 || timeBuckets.length === 0) {
+        flushBucket(true);
+      }
       emitProgress();
     } finally {
       clearTimeout(durationTimer);
+      clearInterval(sampleTimer);
       if (progressTimer !== undefined) {
         clearInterval(progressTimer);
       }
@@ -271,6 +354,8 @@ export class LoadTestEngine {
       metrics: summary,
       failures,
       timeline,
+      timeBuckets,
+      sampleIntervalMs,
       latenciesMs: collector.getLatencies(),
     };
   }

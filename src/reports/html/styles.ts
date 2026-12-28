@@ -100,6 +100,26 @@ th { color: var(--muted); font-weight: 600; }
 .insight.critical { border-left-color: var(--err); }
 .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .empty { color: var(--muted); font-style: italic; padding: 12px 0; }
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 14px;
+}
+.chart-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+.chart-card.full-span { grid-column: 1 / -1; }
+.chart-card h3 { margin: 0 0 8px; font-size: 0.95rem; color: var(--text); }
+.chart-svg { width: 100%; height: auto; display: block; }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; font-size: 0.78rem; color: var(--muted); }
+.legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.legend-item i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.warn-fill { background: var(--warn); }
+.cmp-row { margin: 10px 0; }
+.cmp-label { font-size: 0.85rem; font-weight: 600; margin-bottom: 4px; }
 @media print {
   body { background: #ffffff; color: #000000; }
   .actions, .filters { display: none; }

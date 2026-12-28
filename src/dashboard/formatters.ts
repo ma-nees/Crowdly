@@ -85,6 +85,32 @@ export function formatLatency(ms: number): string {
   return `${Math.round(safeNumber(ms))}ms`;
 }
 
+const SPARKLINE_BLOCKS = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'] as const;
+
+export function formatSparkline(values: readonly number[], maxPoints = 20): string {
+  if (values.length === 0) {
+    return '';
+  }
+  const slice = values.slice(-Math.max(1, maxPoints));
+  let maxVal = 0;
+  for (const v of slice) {
+    if (Number.isFinite(v) && v > maxVal) maxVal = v;
+  }
+  if (maxVal <= 0) {
+    return SPARKLINE_BLOCKS[0].repeat(slice.length);
+  }
+  return slice
+    .map((v) => {
+      const ratio = Math.min(1, Math.max(0, safeNumber(v) / maxVal));
+      const idx = Math.min(
+        SPARKLINE_BLOCKS.length - 1,
+        Math.floor(ratio * (SPARKLINE_BLOCKS.length - 1)),
+      );
+      return SPARKLINE_BLOCKS[idx] ?? SPARKLINE_BLOCKS[0];
+    })
+    .join('');
+}
+
 export function formatPercent(part: number, total: number): string {
   const safeTotal = safeNumber(total);
   if (safeTotal <= 0) {

@@ -3,10 +3,11 @@ import type { ErrorCategory } from '../metrics/collector.js';
 import { computeLatencyStats, type LatencyStats } from '../metrics/statistics.js';
 import type { OpenApiTestPlan, PlannedOperation, SkippedOperation } from '../openapi/planner.js';
 import { redactUrl, sanitizeErrorMessage } from './serializers.js';
-import type { FailureRecord, TimelineEvent } from './types.js';
+import type { FailureRecord, TimelineBucket, TimelineEvent } from './types.js';
 
 const MAX_COMBINED_FAILURES = 1_000;
 const MAX_COMBINED_TIMELINE = 500;
+const MAX_COMBINED_BUCKETS = 3_600;
 
 export interface OperationResultSummary {
   method: string;
@@ -54,10 +55,12 @@ export function combineOpenApiResults(
   const allLatencies: number[] = [];
   const failures: FailureRecord[] = [];
   const timeline: TimelineEvent[] = [];
+  const timeBuckets: TimelineBucket[] = [];
   const operations: OperationResultSummary[] = [];
 
   for (const { operation, result } of executed) {
     const m = result.metrics;
+    const offsetMs = elapsedMs;
     totalRequests += m.totalRequests;
     successfulRequests += m.successfulRequests;
     failedRequests += m.failedRequests;
@@ -100,6 +103,16 @@ export function combineOpenApiResults(
           ? sanitizeErrorMessage(ev.details, operation.sensitiveQueryParams)
           : undefined,
       });
+    }
+
+    if (result.timeBuckets) {
+      for (const bucket of result.timeBuckets) {
+        if (timeBuckets.length >= MAX_COMBINED_BUCKETS) break;
+        timeBuckets.push({
+          ...bucket,
+          elapsedMs: offsetMs + bucket.elapsedMs,
+        });
+      }
     }
 
     operations.push({
@@ -159,6 +172,8 @@ export function combineOpenApiResults(
     },
     failures,
     timeline,
+    timeBuckets,
+    sampleIntervalMs: firstResult?.sampleIntervalMs,
     latenciesMs: allLatencies,
   };
 
