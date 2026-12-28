@@ -17,7 +17,19 @@ export function registerAnalyzeCommand(program: Command): void {
       async (reportFile: string, opts: { model?: string; endpoint?: string; json?: boolean }) => {
         try {
           const raw = readFileSync(reportFile, 'utf8');
-          const report = JSON.parse(raw) as ReportData;
+          const parsed = JSON.parse(raw) as Partial<ReportData>;
+          if (
+            !parsed ||
+            typeof parsed !== 'object' ||
+            !parsed.target ||
+            !parsed.summary ||
+            !parsed.latency
+          ) {
+            throw new Error(
+              'Invalid report file: expected Crowdly report.json with target, summary, and latency fields.',
+            );
+          }
+          const report = parsed as ReportData;
           const result = await analyzeReportWithAi(report, {
             ...(opts.model ? { model: opts.model } : {}),
             ...(opts.endpoint ? { endpointUrl: opts.endpoint } : {}),

@@ -1,16 +1,18 @@
 # CLI Reference (Crowdly v1.0.0)
 
-Crowdly exposes seven top-level commands under `crowdly`:
+Crowdly exposes nine top-level commands under `crowdly`:
 
 ```text
 crowdly [options] [command]
-  init [options]         Create a default crowdly.config.json configuration file
-  test [options] [url]   Run an HTTP load test against a target URL, config, profile, or OpenAPI spec
-  config                 Validate, inspect, export, and generate commands from configuration files
-  history [options]      Show recent Crowdly load test runs
-  replay [options] [id]  Reconstruct and optionally re-run a previous load test from history
-  openapi                Import and inspect local OpenAPI 3.0.x / 3.1.x specifications
-  profile                Manage named Crowdly test configuration profiles
+  init [options]           Create a default crowdly.config.json configuration file
+  test [options] [url]     Run an HTTP load test against a target URL, config, profile, or OpenAPI spec
+  config                   Validate, inspect, export, and generate commands from configuration files
+  history [options]        Show recent Crowdly load test runs
+  replay [options] [id]    Reconstruct and optionally re-run a previous load test from history
+  openapi                  Import and inspect local OpenAPI 3.0.x / 3.1.x specifications
+  profile                  Manage named Crowdly test configuration profiles
+  docs [options] [topic]   Browse bundled offline documentation topics
+  analyze [options] <file> Analyze a generated report.json (optional AI provider, offline fallback)
 ```
 
 Global flags: `-v, --version` (outputs `1.0.0`), `-h, --help`.
