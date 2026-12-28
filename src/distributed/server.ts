@@ -13,6 +13,7 @@ import {
 } from './protocol.js';
 
 const StartExecutionSchema = z.object({
+  executionId: z.string().min(1).optional(),
   url: z.string().url(),
   users: z.number().int().positive(),
   rate: z.number().positive(),
@@ -125,18 +126,35 @@ export function startCoordinatorServer(
         return;
       }
 
-      const executionId = randomUUID();
+      const executionId = spec.executionId ?? randomUUID();
       const execState: { status: 'running' | 'cancelled'; workers: WorkerRegistration[] } = {
         status: 'running',
         workers: workerList,
       };
       activeExecutions.set(executionId, execState);
 
+      const cancelWorkers = async () => {
+        const payload = JSON.stringify({ executionId });
+        await Promise.allSettled(
+          workerList.map((w) =>
+            fetch(`${w.endpointUrl.replace(/\/+$/, '')}/cancel`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Crowdly-Signature': signWorkerPayload(payload, options.sharedSecret),
+              },
+              body: payload,
+            }),
+          ),
+        );
+      };
+
       try {
         const results = await Promise.all(
           slices.map(async (slice) => {
             const worker = workerList.find((w) => w.workerId === slice.workerId)!;
             const payload = JSON.stringify({
+              executionId,
               config: {
                 url: spec.url,
                 method: 'GET',
@@ -179,6 +197,7 @@ export function startCoordinatorServer(
         const finalStatus = execState.status === 'cancelled' ? 'cancelled' : 'completed';
         sendJson(res, 200, { executionId, status: finalStatus, workers: deduped.size, regions });
       } catch (err) {
+        await cancelWorkers();
         sendJson(res, 502, {
           executionId,
           status: execState.status === 'cancelled' ? 'cancelled' : 'failed',
@@ -214,18 +233,18 @@ export function startCoordinatorServer(
         return;
       }
       execState.status = 'cancelled';
+      const cancelPayload = JSON.stringify({ executionId: execId });
       await Promise.allSettled(
-        execState.workers.map((w) => {
-          const payload = '{}';
-          return fetch(`${w.endpointUrl.replace(/\/+$/, '')}/cancel`, {
+        execState.workers.map((w) =>
+          fetch(`${w.endpointUrl.replace(/\/+$/, '')}/cancel`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              'X-Crowdly-Signature': signWorkerPayload(payload, options.sharedSecret),
+              'X-Crowdly-Signature': signWorkerPayload(cancelPayload, options.sharedSecret),
             },
-            body: payload,
-          });
-        }),
+            body: cancelPayload,
+          }),
+        ),
       );
       sendJson(res, 200, { ok: true, executionId: execId, status: 'cancelled' });
       return;

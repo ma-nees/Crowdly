@@ -28,6 +28,7 @@ export interface WorkerHandle {
 }
 
 const ExecuteRequestSchema = z.object({
+  executionId: z.string().min(1).optional(),
   config: LoadTestConfigSchema,
 });
 
@@ -66,6 +67,7 @@ export function startWorkerServer(options: WorkerServerOptions): Promise<WorkerH
   const maxUsers = options.maxUsers ?? 100;
   const maxRps = options.maxRps ?? 500;
   let activeAbort: AbortController | undefined;
+  let activeExecutionId: string | undefined;
 
   const server = http.createServer(async (req, res) => {
     const method = req.method ?? 'GET';
@@ -77,6 +79,7 @@ export function startWorkerServer(options: WorkerServerOptions): Promise<WorkerH
         workerId: options.workerId,
         region: options.region,
         busy: Boolean(activeAbort),
+        ...(activeExecutionId ? { executionId: activeExecutionId } : {}),
       });
       return;
     }
@@ -99,6 +102,28 @@ export function startWorkerServer(options: WorkerServerOptions): Promise<WorkerH
       }
       if (!activeAbort) {
         sendJson(res, 200, { ok: true, cancelled: false });
+        return;
+      }
+      let requestedExecutionId: string | undefined;
+      try {
+        const parsed = JSON.parse(raw || '{}') as { executionId?: unknown };
+        if (typeof parsed.executionId === 'string') {
+          requestedExecutionId = parsed.executionId;
+        }
+      } catch {
+        sendJson(res, 400, { error: 'Invalid JSON payload' });
+        return;
+      }
+      if (
+        requestedExecutionId !== undefined &&
+        activeExecutionId !== undefined &&
+        requestedExecutionId !== activeExecutionId
+      ) {
+        sendJson(res, 409, {
+          ok: false,
+          cancelled: false,
+          error: 'Active executionId does not match cancellation request',
+        });
         return;
       }
       activeAbort.abort();
@@ -128,17 +153,18 @@ export function startWorkerServer(options: WorkerServerOptions): Promise<WorkerH
         return;
       }
 
-      let config;
+      let parsedExec: z.infer<typeof ExecuteRequestSchema>;
       try {
-        config = ExecuteRequestSchema.parse(JSON.parse(raw)).config;
+        parsedExec = ExecuteRequestSchema.parse(JSON.parse(raw));
       } catch (err) {
         sendJson(res, 400, { error: err instanceof Error ? err.message : 'Invalid payload' });
         return;
       }
 
       activeAbort = new AbortController();
+      activeExecutionId = parsedExec.executionId;
       try {
-        const engine = new LoadTestEngine(config);
+        const engine = new LoadTestEngine(parsedExec.config);
         const result = await engine.run({ signal: activeAbort.signal });
         const report: WorkerResultReport = {
           workerId: options.workerId,
@@ -155,6 +181,7 @@ export function startWorkerServer(options: WorkerServerOptions): Promise<WorkerH
         sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
       } finally {
         activeAbort = undefined;
+        activeExecutionId = undefined;
       }
       return;
     }

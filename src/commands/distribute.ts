@@ -1,8 +1,109 @@
 import type { Command } from 'commander';
+import { randomUUID } from 'node:crypto';
 import { parseDurationMs } from '../config/schema.js';
 import { signWorkerPayload } from '../distributed/protocol.js';
 import { startCoordinatorServer } from '../distributed/server.js';
 import { startWorkerServer } from '../distributed/worker.js';
+
+export interface SignalTarget {
+  on(event: 'SIGINT', listener: () => void): unknown;
+  off(event: 'SIGINT', listener: () => void): unknown;
+}
+
+export interface RequestCancellationOptions {
+  coordinatorUrl: string;
+  executionId: string;
+  secret: string;
+  timeoutMs?: number;
+  fetchFn?: typeof fetch;
+  log?: (message: string) => void;
+}
+
+/**
+ * Sends a single HMAC-authenticated cancellation request to the coordinator.
+ * Never throws or produces an unhandled rejection.
+ */
+export async function requestCoordinatorCancellation(
+  options: RequestCancellationOptions,
+): Promise<boolean> {
+  const coordUrl = options.coordinatorUrl.replace(/\/+$/, '');
+  const fetchImpl = options.fetchFn ?? fetch;
+  const log = options.log ?? ((msg: string) => console.error(msg));
+  const payload = '{}';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 5_000);
+  try {
+    const res = await fetchImpl(
+      `${coordUrl}/executions/${encodeURIComponent(options.executionId)}/cancel`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Crowdly-Signature': signWorkerPayload(payload, options.secret),
+        },
+        body: payload,
+        signal: controller.signal,
+      },
+    );
+    if (!res.ok) {
+      log(`Cancellation request returned HTTP ${res.status} for execution ${options.executionId}`);
+      return false;
+    }
+    log(`Cancellation requested for execution ${options.executionId}`);
+    return true;
+  } catch (err) {
+    log(
+      `Failed to cancel execution ${options.executionId}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export interface SigintCancelControllerOptions {
+  coordinatorUrl: string;
+  executionId: string;
+  secret: string;
+  timeoutMs?: number;
+  signalTarget?: SignalTarget;
+  fetchFn?: typeof fetch;
+  log?: (message: string) => void;
+}
+
+/**
+ * Attaches a deduplicated SIGINT listener that cancels a coordinator execution at most once.
+ * Call `dispose()` in a finally block to remove the listener.
+ */
+export function attachCoordinatorSigintHandler(options: SigintCancelControllerOptions): {
+  dispose: () => void;
+  wasCancelled: () => boolean;
+} {
+  const target = options.signalTarget ?? process;
+  let cancelRequested = false;
+
+  const onSigint = () => {
+    if (cancelRequested) return;
+    cancelRequested = true;
+    void requestCoordinatorCancellation({
+      coordinatorUrl: options.coordinatorUrl,
+      executionId: options.executionId,
+      secret: options.secret,
+      ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+      ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}),
+      ...(options.log ? { log: options.log } : {}),
+    });
+  };
+
+  target.on('SIGINT', onSigint);
+
+  return {
+    dispose: () => {
+      target.off('SIGINT', onSigint);
+    },
+    wasCancelled: () => cancelRequested,
+  };
+}
 
 /**
  * Registers `crowdly distribute` subcommands for coordinator, worker, and orchestrated runs.
@@ -103,33 +204,45 @@ export function registerDistributeCommand(program: Command): void {
         const totalRps = Number(opts.rate);
         const totalMaxRequests = Number(opts.maxRequests);
         const durationMs = parseDurationMs(opts.duration);
+        const executionId = randomUUID();
 
-        const execPayload = JSON.stringify({
-          url,
-          users: totalUsers,
-          rate: totalRps,
-          durationMs,
-          maxRequests: totalMaxRequests,
-          authorized: opts.authorized,
+        const sigintHandler = attachCoordinatorSigintHandler({
+          coordinatorUrl: coordUrl,
+          executionId,
+          secret: opts.secret,
         });
-        const execRes = await fetch(`${coordUrl}/executions`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Crowdly-Signature': signWorkerPayload(execPayload, opts.secret),
-          },
-          body: execPayload,
-        });
-        if (!execRes.ok) {
-          throw new Error(`Coordinator execution failed (HTTP ${execRes.status})`);
+
+        try {
+          const execPayload = JSON.stringify({
+            executionId,
+            url,
+            users: totalUsers,
+            rate: totalRps,
+            durationMs,
+            maxRequests: totalMaxRequests,
+            authorized: opts.authorized,
+          });
+          const execRes = await fetch(`${coordUrl}/executions`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Crowdly-Signature': signWorkerPayload(execPayload, opts.secret),
+            },
+            body: execPayload,
+          });
+          if (!execRes.ok) {
+            throw new Error(`Coordinator execution failed (HTTP ${execRes.status})`);
+          }
+          const summary = (await execRes.json()) as {
+            executionId: string;
+            status: string;
+            workers: number;
+            regions: unknown[];
+          };
+          console.log(JSON.stringify(summary, null, 2));
+        } finally {
+          sigintHandler.dispose();
         }
-        const summary = (await execRes.json()) as {
-          executionId: string;
-          status: string;
-          workers: number;
-          regions: unknown[];
-        };
-        console.log(JSON.stringify(summary, null, 2));
       },
     );
 }
