@@ -40,6 +40,7 @@ export interface RunOptions {
   progressIntervalMs?: number;
   sampleIntervalMs?: number;
   sensitiveQueryParams?: string[];
+  signal?: AbortSignal;
 }
 
 export interface LoadTestResult {
@@ -105,6 +106,15 @@ export class LoadTestEngine {
    * Runs the load test until duration expires, maxRequests is reached, or stop() is called.
    */
   async run(options?: RunOptions): Promise<LoadTestResult> {
+    const externalSignal = options?.signal;
+    const onExternalAbort = () => this.stop();
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        this.stop();
+      } else {
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
     const safety = this.safetyOptions();
     await resolveAndValidateTargetSafety(this.config.url, safety);
     if (this.config.endpoints) {
