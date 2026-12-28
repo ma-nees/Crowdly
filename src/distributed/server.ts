@@ -3,6 +3,7 @@ import {
   aggregateRegionalResults,
   verifyWorkerSignature,
   WorkerRegistrationSchema,
+  WorkerResultReportSchema,
   type WorkerRegistration,
   type WorkerResultReport,
 } from './protocol.js';
@@ -98,13 +99,12 @@ export function startCoordinatorServer(
       }
 
       try {
-        const parsed = JSON.parse(raw) as { reports?: WorkerResultReport[] };
+        const parsed = JSON.parse(raw) as { reports?: unknown[] };
         const rawReports = Array.isArray(parsed.reports) ? parsed.reports : [];
         const deduped = new Map<string, WorkerResultReport>();
-        for (const r of rawReports) {
-          if (r && typeof r.workerId === 'string') {
-            deduped.set(r.workerId, r);
-          }
+        for (const item of rawReports) {
+          const validated = WorkerResultReportSchema.parse(item);
+          deduped.set(validated.workerId, validated);
         }
         const regions = aggregateRegionalResults([...deduped.values()]);
         sendJson(res, 200, { regions });

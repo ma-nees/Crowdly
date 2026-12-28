@@ -15,16 +15,22 @@ export const WorkerRegistrationSchema = z.object({
 
 export type WorkerRegistration = z.infer<typeof WorkerRegistrationSchema>;
 
-export interface WorkerResultReport {
-  workerId: string;
-  region: string;
-  totalRequests: number;
-  successfulRequests: number;
-  failedRequests: number;
-  elapsedMs: number;
-  p95Ms: number;
-  avgMs: number;
-}
+export const WorkerResultReportSchema = z
+  .object({
+    workerId: z.string().min(1),
+    region: z.string().min(1),
+    totalRequests: z.number().int().nonnegative().finite(),
+    successfulRequests: z.number().int().nonnegative().finite(),
+    failedRequests: z.number().int().nonnegative().finite(),
+    elapsedMs: z.number().nonnegative().finite(),
+    p95Ms: z.number().nonnegative().finite(),
+    avgMs: z.number().nonnegative().finite(),
+  })
+  .refine((r) => r.successfulRequests + r.failedRequests === r.totalRequests, {
+    message: 'successfulRequests + failedRequests must equal totalRequests',
+  });
+
+export type WorkerResultReport = z.infer<typeof WorkerResultReportSchema>;
 
 export interface RegionalAggregate {
   region: string;
@@ -64,7 +70,55 @@ export function verifyWorkerSignature(payload: string, signature: string, secret
 }
 
 /**
- * Partitions total load across healthy workers proportionally without duplicating requests.
+ * Distributes an integer or floating-point total across capacities using water-filling
+ * so no worker exceeds its limit and the sum equals the requested total exactly.
+ */
+function allocateWithCapacity(total: number, capacities: number[], integerOnly: boolean): number[] {
+  const n = capacities.length;
+  const assigned = new Array<number>(n).fill(0);
+  let remaining = total;
+  let active = capacities.map((_, i) => i);
+
+  while (remaining > 1e-9 && active.length > 0) {
+    const share = integerOnly ? Math.floor(remaining / active.length) : remaining / active.length;
+    if (integerOnly && share === 0) {
+      // Distribute leftover 1-unit increments deterministically to workers with spare capacity
+      let progressed = false;
+      for (const idx of active) {
+        if (remaining <= 0) break;
+        if (assigned[idx]! < capacities[idx]!) {
+          assigned[idx]! += 1;
+          remaining -= 1;
+          progressed = true;
+        }
+      }
+      if (!progressed) break;
+      continue;
+    }
+
+    const nextActive: number[] = [];
+    let distributed = 0;
+    for (const idx of active) {
+      const spare = capacities[idx]! - assigned[idx]!;
+      if (spare <= share + 1e-9) {
+        assigned[idx]! += spare;
+        distributed += spare;
+      } else {
+        assigned[idx]! += share;
+        distributed += share;
+        nextActive.push(idx);
+      }
+    }
+    remaining -= distributed;
+    active = nextActive;
+  }
+
+  return assigned;
+}
+
+/**
+ * Partitions total load across workers using capacity-aware water-filling
+ * without exceeding any worker limit or silently losing requested load.
  */
 export function partitionWorkload(
   workers: WorkerRegistration[],
@@ -75,8 +129,25 @@ export function partitionWorkload(
   if (workers.length === 0) {
     throw new Error('Cannot partition workload: no workers registered.');
   }
-  const capacityUsers = workers.reduce((s, w) => s + w.maxUsers, 0);
-  const capacityRps = workers.reduce((s, w) => s + w.maxRps, 0);
+  if (!Number.isFinite(totalUsers) || totalUsers < 0 || !Number.isInteger(totalUsers)) {
+    throw new Error('totalUsers must be a non-negative integer.');
+  }
+  if (!Number.isFinite(totalRps) || totalRps < 0) {
+    throw new Error('totalRps must be a non-negative finite number.');
+  }
+  if (
+    !Number.isFinite(totalMaxRequests) ||
+    totalMaxRequests < 0 ||
+    !Number.isInteger(totalMaxRequests)
+  ) {
+    throw new Error('totalMaxRequests must be a non-negative integer.');
+  }
+
+  const userCaps = workers.map((w) => w.maxUsers);
+  const rpsCaps = workers.map((w) => w.maxRps);
+  const capacityUsers = userCaps.reduce((s, c) => s + c, 0);
+  const capacityRps = rpsCaps.reduce((s, c) => s + c, 0);
+
   if (totalUsers > capacityUsers) {
     throw new Error(
       `Requested users (${totalUsers}) exceeds total worker capacity (${capacityUsers}).`,
@@ -85,18 +156,19 @@ export function partitionWorkload(
   if (totalRps > capacityRps) {
     throw new Error(`Requested RPS (${totalRps}) exceeds total worker capacity (${capacityRps}).`);
   }
+
+  const assignedUsers = allocateWithCapacity(totalUsers, userCaps, true);
+  const assignedRps = allocateWithCapacity(totalRps, rpsCaps, false);
+
   const n = workers.length;
-  const baseUsers = Math.floor(totalUsers / n);
-  const remUsers = totalUsers % n;
   const baseMax = Math.floor(totalMaxRequests / n);
   const remMax = totalMaxRequests % n;
-  const rpsPerWorker = totalRps / n;
 
   return workers.map((w, i) => ({
     workerId: w.workerId,
     region: w.region,
-    assignedUsers: Math.min(w.maxUsers, baseUsers + (i < remUsers ? 1 : 0)),
-    assignedRps: Math.min(w.maxRps, rpsPerWorker),
+    assignedUsers: assignedUsers[i]!,
+    assignedRps: assignedRps[i]!,
     assignedMaxRequests: baseMax + (i < remMax ? 1 : 0),
   }));
 }

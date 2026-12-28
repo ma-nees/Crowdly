@@ -243,4 +243,33 @@ describe('Distributed, cloud & regional protocol (#100, #101, #102)', () => {
     expect(regions[0]?.region).toBe('eu-west-1');
     expect(regions[1]?.region).toBe('us-east-1');
   });
+
+  it('allocates heterogeneous worker capacities without losing load and rejects excess', () => {
+    const workers = [
+      {
+        workerId: 'small',
+        region: 'r1',
+        endpointUrl: 'http://s.local:8080',
+        maxUsers: 2,
+        maxRps: 20,
+        registeredAt: '2026-12-28T00:00:00Z',
+      },
+      {
+        workerId: 'large',
+        region: 'r2',
+        endpointUrl: 'http://l.local:8080',
+        maxUsers: 100,
+        maxRps: 500,
+        registeredAt: '2026-12-28T00:00:00Z',
+      },
+    ];
+    const slices = partitionWorkload(workers, 10, 100, 50);
+    expect(slices[0]?.assignedUsers).toBe(2);
+    expect(slices[1]?.assignedUsers).toBe(8);
+    expect(slices[0]?.assignedRps).toBe(20);
+    expect(slices[1]?.assignedRps).toBe(80);
+    expect(slices.reduce((s, x) => s + x.assignedUsers, 0)).toBe(10);
+    expect(slices.reduce((s, x) => s + x.assignedRps, 0)).toBe(100);
+    expect(() => partitionWorkload(workers, 103, 100, 50)).toThrow(/capacity/i);
+  });
 });
