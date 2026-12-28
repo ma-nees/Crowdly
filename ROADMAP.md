@@ -5,7 +5,7 @@
 **Repository:** `https://github.com/ma-nees/Crowdly`  
 **Current Version:** `v1.0.0` (`package.json`)
 
-> **Authoritative v1.0.0 Audit Documents:** For the complete 103-requirement audit, phase history, and release-readiness verdict, see [MASTER-CHECKLIST-103.md](MASTER-CHECKLIST-103.md), [PHASE-IMPLEMENTATION-HISTORY.md](PHASE-IMPLEMENTATION-HISTORY.md), and [V1.0.0-AUDIT-REPORT.md](V1.0.0-AUDIT-REPORT.md). The 46-row summary below is a historical grouped snapshot.
+> **Authoritative v1.0.0 Checklist:** For the complete 103-requirement audit, see [MASTER-CHECKLIST-103.md](MASTER-CHECKLIST-103.md). The 46-row summary below is a historical grouped snapshot.
 
 This document consolidates Crowdly's forward-looking **v1.0.0 Master Roadmap & Capability Audit** and the historical **v0.2.0 Release Readiness Audit** into a single reference.
 
