@@ -1,6 +1,6 @@
 {
   "name": "crowdly",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A powerful, developer-friendly load testing CLI to simulate traffic, stress-test APIs, detect performance bottlenecks, and generate detailed HTML reports for local and deployed applications.",
   "type": "module",
   "main": "./dist/index.js",
@@ -39,6 +39,14 @@
     "api-testing"
   ],
   "license": "MIT",
+  "homepage": "https://github.com/ma-nees/Crowdly#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ma-nees/Crowdly.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ma-nees/Crowdly/issues"
+  },
   "engines": {
     "node": ">=20.0.0"
   },

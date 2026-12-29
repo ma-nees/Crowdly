@@ -5,7 +5,7 @@ describe('Crowdly CLI program', () => {
   it('configures name, description, and version', () => {
     const program = createProgram();
     expect(program.name()).toBe('crowdly');
-    expect(program.version()).toBe('1.0.0');
+    expect(program.version()).toBe('1.0.1');
     expect(program.description()).toContain('load testing CLI');
   });
 
