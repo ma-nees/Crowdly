@@ -214,6 +214,22 @@ describe('Distributed allocation hardening & failure cleanup', () => {
       expect(wFail.execRequests).toBe(1);
       expect(wOk.cancelRequests).toBe(1);
       expect(wFail.cancelRequests).toBe(1);
+
+      // Reusing the same executionId must NOT return 409 — proving activeExecutions was cleaned up
+      const retryRes = await fetch(`${coord.url}/executions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Crowdly-Signature': signWorkerPayload(payload, secret),
+        },
+        body: payload,
+      });
+      expect(retryRes.status).not.toBe(409);
+      expect(retryRes.status).toBe(502);
+      expect(wOk.execRequests).toBe(2);
+      expect(wFail.execRequests).toBe(2);
+      expect(wOk.cancelRequests).toBe(2);
+      expect(wFail.cancelRequests).toBe(2);
     } finally {
       await wOk.close();
       await wFail.close();
