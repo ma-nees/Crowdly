@@ -163,9 +163,27 @@ export function startCoordinatorServer(
         sendJson(res, 409, { error: `Execution ID "${executionId}" is already active` });
         return;
       }
-      const assignedWorkers = slices
-        .filter((s) => s.assignedUsers > 0 && s.assignedMaxRequests > 0)
-        .map((s) => workerList.find((w) => w.workerId === s.workerId)!);
+      const activeSlices = slices.filter(
+        (s) => s.assignedUsers > 0 && s.assignedRps > 0 && s.assignedMaxRequests > 0,
+      );
+      const sumUsers = activeSlices.reduce((s, x) => s + x.assignedUsers, 0);
+      const sumRps = activeSlices.reduce((s, x) => s + x.assignedRps, 0);
+      const sumMaxReq = activeSlices.reduce((s, x) => s + x.assignedMaxRequests, 0);
+      if (
+        activeSlices.length === 0 ||
+        sumUsers !== spec.users ||
+        Math.abs(sumRps - spec.rate) > 1e-6 ||
+        sumMaxReq !== spec.maxRequests
+      ) {
+        sendJson(res, 400, {
+          error:
+            'Workload cannot be partitioned across registered workers without zero-value slices or lost load.',
+        });
+        return;
+      }
+      const assignedWorkers = activeSlices.map((s) =>
+        workerList.find((w) => w.workerId === s.workerId)!,
+      );
       const execState: { status: 'running' | 'cancelled'; workers: WorkerRegistration[] } = {
         status: 'running',
         workers: assignedWorkers,
@@ -190,7 +208,7 @@ export function startCoordinatorServer(
 
       try {
         const results = await Promise.all(
-          slices.map(async (slice) => {
+          activeSlices.map(async (slice) => {
             const worker = workerList.find((w) => w.workerId === slice.workerId)!;
             const payload = JSON.stringify({
               executionId,
