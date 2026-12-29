@@ -13,7 +13,20 @@ import {
 
 const StartExecutionSchema = z.object({
   executionId: z.string().min(1),
-  url: z.string().url(),
+  url: z
+    .string()
+    .url()
+    .refine(
+      (value) => {
+        try {
+          const parsed = new URL(value);
+          return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+        } catch {
+          return false;
+        }
+      },
+      { message: 'URL must use http: or https: protocol' },
+    ),
   users: z.number().int().positive(),
   rate: z.number().positive(),
   durationMs: z.number().int().positive(),
@@ -37,6 +50,7 @@ export interface CoordinatorHandle {
 }
 
 const MAX_BODY_BYTES = 1_048_576;
+const MAX_REGISTERED_WORKERS = 1_000;
 
 async function readBody(req: http.IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
@@ -304,6 +318,10 @@ export function startCoordinatorServer(
       if (url === '/register') {
         try {
           const parsed = WorkerRegistrationSchema.parse(JSON.parse(raw));
+          if (!workers.has(parsed.workerId) && workers.size >= MAX_REGISTERED_WORKERS) {
+            sendJson(res, 429, { error: 'Maximum registered worker capacity reached' });
+            return;
+          }
           workers.set(parsed.workerId, parsed);
           sendJson(res, 200, { ok: true, workerId: parsed.workerId, region: parsed.region });
         } catch (err) {

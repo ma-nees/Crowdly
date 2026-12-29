@@ -4,10 +4,25 @@ import { z } from 'zod';
 /**
  * Protocol schemas for distributed, cloud, and multi-region Crowdly workers (#100, #101, #102).
  */
+const HTTP_URL_SCHEMA = z
+  .string()
+  .url()
+  .refine(
+    (value) => {
+      try {
+        const parsed = new URL(value);
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+      } catch {
+        return false;
+      }
+    },
+    { message: 'URL must use http: or https: protocol' },
+  );
+
 export const WorkerRegistrationSchema = z.object({
   workerId: z.string().min(1),
   region: z.string().min(1),
-  endpointUrl: z.string().url(),
+  endpointUrl: HTTP_URL_SCHEMA,
   maxUsers: z.number().int().positive(),
   maxRps: z.number().positive(),
   maxRequests: z.number().int().positive().optional(),
@@ -59,10 +74,14 @@ export function signWorkerPayload(payload: string, secret: string): string {
   return createHmac('sha256', secret).update(payload).digest('hex');
 }
 
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
+
 /**
  * Verifies an HMAC-SHA256 signature using constant-time comparison.
+ * Rejects non-hex or wrong-length signatures before decoding.
  */
 export function verifyWorkerSignature(payload: string, signature: string, secret: string): boolean {
+  if (!SHA256_HEX_RE.test(signature)) return false;
   const expected = signWorkerPayload(payload, secret);
   const a = Buffer.from(expected, 'hex');
   const b = Buffer.from(signature, 'hex');

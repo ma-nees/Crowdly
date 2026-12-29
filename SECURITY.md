@@ -6,8 +6,8 @@
 
 | Version | Status      | Notes                                    |
 | ------- | ----------- | ---------------------------------------- |
-| `0.2.x` | Supported   | Active bug and security fixes            |
-| `0.1.x` | End-of-life | Upgrade to `0.2.x` for security coverage |
+| `1.0.x` | Supported   | Active bug and security fixes            |
+| `< 1.0` | End-of-life | Upgrade to `1.0.x` for security coverage |
 
 ---
 
